@@ -3,45 +3,51 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
     raahat-backend
 
-    Powertools example
+    Raahat-Lite cold-wave relief API
 
-Globals: # https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-specification-template-anatomy-globals.html
+Globals:
     Function:
         Timeout: 30
         MemorySize: 128
         Runtime: python3.12
+    Api:
+        Cors:
+            AllowOrigin: "'*'"
+            AllowHeaders: "'Content-Type'"
+            AllowMethods: "'GET,POST,OPTIONS'"
 
 Resources:
-    HelloWorldFunction:
-        Type: AWS::Serverless::Function # More info about Function Resource: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-resource-function.html
+    RaahatFunction:
+        Type: AWS::Serverless::Function
         Properties:
             Handler: app.lambda_handler
             CodeUri: hello_world
-            Description: Hello World function
+            Description: Raahat-Lite reports and priority list
             Architectures:
                 - x86_64
-            Tracing: Active
             Events:
-                HelloPath:
-                    Type: Api # More info about API Event Source: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-api.html
+                PostReport:
+                    Type: Api
                     Properties:
-                        Path: /hello
+                        Path: /reports
+                        Method: POST
+                GetIncidents:
+                    Type: Api
+                    Properties:
+                        Path: /incidents
                         Method: GET
-             # Powertools env vars: https://awslabs.github.io/aws-lambda-powertools-python/#environment-variables
             Environment:
                 Variables:
-                    POWERTOOLS_SERVICE_NAME: PowertoolsHelloWorld
-                    POWERTOOLS_METRICS_NAMESPACE: Powertools
+                    POWERTOOLS_SERVICE_NAME: RaahatLite
                     LOG_LEVEL: INFO
-            Tags:
-                LambdaPowertools: python
+                    TABLE_NAME: Incidents
+                    DYNAMODB_ENDPOINT: http://host.docker.internal:8000
 
 Outputs:
-    HelloWorldApi:
-      Description: "API Gateway endpoint URL for Prod environment for Hello World Function"
-      Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/hello"
+    RaahatApi:
+      Description: "API Gateway endpoint URL for the Prod stage"
+      Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/"
 
-    HelloWorldFunction:
-      Description: "Hello World Lambda Function ARN"
-      Value: !GetAtt HelloWorldFunction.Arn
-
+    RaahatFunction:
+      Description: "Raahat Lambda Function ARN"
+      Value: !GetAtt RaahatFunction.Arn

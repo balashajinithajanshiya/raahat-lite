@@ -1,2 +1,2 @@
-requests
-aws-lambda-powertools[tracer]
+aws-lambda-powertools
+boto3
