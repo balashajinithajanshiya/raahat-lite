@@ -11,7 +11,7 @@
        ================================================================= */
     const CONFIG = Object.freeze({
         MODE: "API",
-        API_BASE_URL: "http://127.0.0.1:3000",
+        API_BASE_URL: "https://tear-alto-film-unit.trycloudflare.com",
         REQUEST_TIMEOUT_MS: 35000,
 
         ENDPOINTS: Object.freeze({
