@@ -1,46 +1,71 @@
 # Raahat-Lite ❄️
 
-**Cold Wave Relief Coordination Platform — Winter Hacks 2026 (AWS × WeMakeDevs)**
-
-Raahat-Lite helps relief coordinators triage messy cold-wave emergency reports, prevent duplicate volunteer dispatches, and ensure no accepted case is silently dropped during severe winter nights.
-
-* **Live Demo Preview (GitHub Pages):** [https://balashajinithajanshiya.github.io/raahat-lite/](https://balashajinithajanshiya.github.io/raahat-lite/) *(automatically falls back to fictional sample data when no local backend is reachable)*
-* **Repository:** [https://github.com/balashajinithajanshiya/raahat-lite](https://github.com/balashajinithajanshiya/raahat-lite)
-* **Demo Video (< 3 min):** *(Paste YouTube Unlisted link here)*
+**An offline-first cold-wave emergency relief coordination platform** built for **Winter Hacks 2026**.  
+Raahat-Lite turns unstructured winter distress reports into prioritised, fair, and trackable relief dispatches—combining English/Tamil voice intake, rule-based triage extraction, area severity heatmaps, priority-fair blanket allocation, and atomic DynamoDB volunteer dispatch.
 
 ---
 
-## Why It Won't Drop Cases
+## Live Preview vs. Local AWS Stack
 
-1. **Atomic `409 Conflict` Double-Claim Lock:** DynamoDB conditional writes ensure only one volunteer can claim an incident. A built-in **`Test 409`** button on every `ASSIGNED` card lets judges verify the conflict block live in the UI (sending a real `V-102` accept request against the backend).
-2. **60-Second Demo SLA Auto-Reassignment:** Every accepted case starts a live countdown badge (`SLA 0:59`). If it isn't marked **Delivered** before `0:00`, the app automatically calls `POST /incidents/{reportId}/reassign` to reopen the case and logs the event.
-3. **Live Duplicate-Location Warning & Pre-Positioning Estimates:** Flags potentially duplicated active locations before submission, tracks people assisted, estimates blanket requirements (1 per affected person, labeled as an estimate), and highlights the top active area for pre-positioning.
-
----
-
-## Key Features Implemented
-
-### Core Triage & Dispatch
-* **Transparent Urgency Scoring (`0–100`):** Ranks incidents by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) using people count, vulnerability presence, shelter/blanket absence, and cold exposure—paired with a plain-language **`Reason for priority`** on every card.
-* **Complete Incident Lifecycle:** Submit, accept, decline, reassign, and mark delivered across all 6 backend routes with live status filtering and search.
-* **Timestamped Activity / Audit Log:** Records creations, claims, declines, manual/auto reassignments, `409 Conflict` blocks, and deliveries directly inside each incident card.
-
-### Coordinator & Operational Tools
-* **Impact Analytics Bar:** Displays live **People assisted (resolved / total)**, **Critical resolved**, **Active volunteers**, **Est. blankets needed**, and the **Pre-position estimate** hotspot right above the board.
-* **1-Click Shift Handoff:** Copies a WhatsApp-ready end-of-night summary to the clipboard.
-* **Export CSV:** Downloads the current incident list as **`raahat-lite-incidents.csv`** for Excel or Google Sheets.
-* **Static-Host Fallback:** Uses `REQUEST_TIMEOUT_MS: 35000` for smooth SAM Local cold starts locally, and automatically loads fictional `SAMPLE_REPORTS` on GitHub Pages.
+* **GitHub Pages Static Preview:** `https://balashajinithajanshiya.github.io/raahat-lite/`  
+  Runs in **Sample Data** mode automatically when the local backend is unreachable, allowing instant UI inspection with fictional sample incidents.
+* **Full Live Stack (Local AWS SAM + DynamoDB):**  
+  Runs all 6 REST endpoints against containerized **DynamoDB Local** and **AWS SAM Local** over a shared Docker network (`raahat-net`) with real atomic conditional writes (`409 Conflict` double-claim protection).
 
 ---
 
-## Architecture
+## Core Workflow
 
-```mermaid
-flowchart LR
-    A[Vanilla JS Frontend / GitHub Pages] -->|REST / CORS| B[AWS SAM Local API Gateway]
-    B --> C[Python 3.12 Lambda]
-    C -->|Conditional Writes & Queries| D[(DynamoDB Local)]
-    subgraph Docker Network: raahat-net
-        C
-        D
-    end
+`Report (Text / Voice)` → `Extract & Verify` → `Prioritise (0–100)` → `Area Heatmap` → `Optimise Stock` → `Atomic Dispatch` → `Deliver & Measure`
+
+---
+
+## Key Features
+
+### 1. Accessible Intake & Smart Extraction
+* **Voice-Based Reporting (English + Tamil):** Built-in **🎙️ Speak (EN)** (`en-IN`) and **🎙️ Speak (தமிழ்)** (`ta-IN`) controls powered by the Web Speech API.
+* **Rule-Based Emergency Parser with Confidence & Verification:** Extracts emergency type, required supplies (blankets, shelter, warm food, medical check), vulnerability flags, and missing details locally in real time. Displays a **High / Medium / Low** confidence indicator and **`Coordinator verification: Pending`**—never auto-confirming uncertain extractions—with a 1-click **✨ Auto-fill from text** button.
+* **Accessibility Toggle (`Aa+ High Contrast`):** Scales typography (`115%`) and boosts contrast for elderly reporters or outdoor night-time visibility.
+* **Live Duplicate-Location Warning:** Flags potentially duplicated active locations as coordinators type.
+
+### 2. Triage, Area Heatmap & Resource Optimisation
+* **Automated Urgency Scoring (`0–100`):** Classifies incidents into `CRITICAL`, `HIGH`, `MEDIUM`, and `LOW` tiers with a plain-language **`Reason for priority`** on every card.
+* **Interactive Area Heatmap:** Groups active incidents by location area into colour-coded tiles (**Red** = Critical `80+`, **Orange** = High/Medium `50–79`, **Green** = Low). Clicking any area tile filters the board to that area.
+* **Blanket Stock Optimiser (Fairness Breakdown):** Allocates available blanket stock across active incidents in strict, transparent priority order (**Urgency → Score → Earliest report**), displaying **Allocated**, **Remaining**, **Unmet shortage**, and per-incident allocation reasons.
+
+### 3. Reliable Volunteer Dispatch & Accountability
+* **Full 6-Route Lifecycle:** `GET /incidents`, `POST /reports`, `POST /incidents/{reportId}/accept`, `decline`, `reassign`, and `deliver`.
+* **Atomic `409 Conflict` Double-Claim Lock + `Test 409` Button:** DynamoDB conditional writes block concurrent volunteer claims; every `ASSIGNED` card includes a **`Test 409`** button to demonstrate the lock live in the UI.
+* **60-Second SLA Auto-Reassignment:** Starts a live countdown badge (`SLA 0:59`) on accepted incidents and automatically calls `POST /incidents/{reportId}/reassign` at `0:00` (with duplicate-trigger protection) if not delivered in time.
+* **1-Click Volunteer WhatsApp Dispatch:** Opens a pre-filled `wa.me` dispatch message with incident ID, urgency, location, people count, and estimated blankets *(prepares the message for the coordinator; does not track read receipts)*.
+* **Delivery Reference ID:** Generates a unique timestamped reference code (e.g., `DLV-R001-4821`) when delivery is logged, shown on the resolved card, in the Activity Log, and in CSV exports *(records system-logged completion)*.
+* **Timestamped Activity / Audit Log:** Tracks creations, claims, WhatsApp dispatch preparations, declines, manual/auto reassignments, `409 Conflict` blocks, offline syncs, and recorded deliveries inside each card.
+
+### 4. Offline Resilience, Analytics & Operations
+* **Offline-First Report Queue:** Saves failed or offline submissions to `localStorage`, displays an **`Offline queue (N) — Sync now`** bar, and auto-syncs with duplicate protection when connectivity returns.
+* **Impact Analytics & System Metrics:** Live tracking of **People assisted (resolved / total)**, **Critical resolved**, **Active volunteers**, **Est. blankets needed** (`~1/person`), **Pre-position estimate** hotspot, **Complete reports %**, **Demand fulfilled %**, **Avg API response (ms)**, and **Offline sync rate**.
+* **1-Click Shift Handoff & CSV Export:** Copies a WhatsApp-ready end-of-night summary or downloads **`raahat-lite-incidents.csv`** (including delivery reference IDs).
+
+---
+
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend** | Vanilla HTML, CSS, JavaScript (zero external frameworks), Web Speech API, `localStorage` offline queue |
+| **Backend API** | Python 3.13, AWS SAM Local (`--warm-containers LAZY`), `boto3` |
+| **Database** | Containerized DynamoDB Local (`amazon/dynamodb-local:latest`) with atomic conditional writes |
+| **Networking & Hosting** | Shared Docker network (`raahat-net`), GitHub Pages (`/docs`) static preview fallback |
+
+---
+
+## Running Locally (Full Live Stack)
+
+### Prerequisites
+* Docker Desktop
+* AWS SAM CLI
+* Python 3.13+
+
+### 1. Start DynamoDB Local
+```bash
+docker compose up -d
