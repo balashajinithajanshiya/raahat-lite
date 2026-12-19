@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import boto3
+from botocore.exceptions import ClientError
 from aws_lambda_powertools import Logger
 from aws_lambda_powertools.event_handler import APIGatewayRestResolver, CORSConfig, Response
 from aws_lambda_powertools.utilities.typing import LambdaContext
@@ -100,6 +101,10 @@ def error(status, message):
                     body=json.dumps({"error": message}))
 
 
+def ok(status, data):
+    return Response(status_code=status, content_type="application/json", body=json.dumps(data))
+
+
 @app.post("/reports")
 def post_report():
     body = app.current_event.json_body or {}
@@ -136,14 +141,74 @@ def post_report():
     }
     get_table().put_item(Item=item)
     logger.info("Saved report", reportId=item["reportId"])
-    return Response(status_code=201, content_type="application/json", body=json.dumps(item))
+    return ok(201, item)
 
 
 @app.get("/incidents")
 def get_incidents():
     items = plain(get_table().scan().get("Items", []))
     items.sort(key=lambda i: i.get("urgencyScore", 0), reverse=True)
-    return Response(status_code=200, content_type="application/json", body=json.dumps(items))
+    return ok(200, items)
+
+
+# ---- Sunday: accept, decline, reassign, deliver ----
+
+def change_status(report_id, allowed, new_status, volunteer_id, action):
+    """Move a report to new_status only if its current status is in `allowed`.
+    The condition is checked inside DynamoDB, so two people cannot both succeed."""
+    table = get_table()
+    names = {"#s": "status"}
+    values = {":new": new_status, ":vol": volunteer_id}
+    placeholders = []
+    for i, st in enumerate(allowed):
+        values[f":a{i}"] = st
+        placeholders.append(f":a{i}")
+    try:
+        res = table.update_item(
+            Key={"reportId": report_id},
+            UpdateExpression="SET #s = :new, volunteerId = :vol",
+            ConditionExpression="attribute_exists(reportId) AND #s IN (" + ", ".join(placeholders) + ")",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+            ReturnValues="ALL_NEW",
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        current = table.get_item(Key={"reportId": report_id}).get("Item")
+        if not current:
+            return error(404, "Report not found")
+        return error(409, f"Cannot {action}: request is already {current.get('status')}")
+    logger.info("Status changed", reportId=report_id, status=new_status)
+    return ok(200, plain(res["Attributes"]))
+
+
+def read_body():
+    try:
+        return app.current_event.json_body or {}
+    except Exception:
+        return {}
+
+
+@app.post("/incidents/<report_id>/accept")
+def accept(report_id: str):
+    volunteer = str(read_body().get("volunteerId") or "volunteer-1")
+    return change_status(report_id, ["OPEN", "REASSIGNED"], "ASSIGNED", volunteer, "accept")
+
+
+@app.post("/incidents/<report_id>/decline")
+def decline(report_id: str):
+    return change_status(report_id, ["ASSIGNED"], "OPEN", "", "decline")
+
+
+@app.post("/incidents/<report_id>/reassign")
+def reassign(report_id: str):
+    return change_status(report_id, ["OPEN", "ASSIGNED"], "REASSIGNED", "", "reassign")
+
+
+@app.post("/incidents/<report_id>/deliver")
+def deliver(report_id: str):
+    return change_status(report_id, ["ASSIGNED"], "RESOLVED", "", "mark delivered")
 
 
 @logger.inject_lambda_context
