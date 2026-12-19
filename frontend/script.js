@@ -189,6 +189,12 @@
     /* =================================================================
 4. REPORT SERVICE
        ================================================================= */
+    const perfMetrics = {
+        latencies: [],
+        offlineAttempted: 0,
+        offlineSynced: 0
+    };
+
     async function apiRequest(name, { params = {}, body } = {}) {
         const endpoint = CONFIG.ENDPOINTS[name];
 
@@ -204,6 +210,7 @@
             () => controller.abort(),
             CONFIG.REQUEST_TIMEOUT_MS
         );
+        const startedAt = performance.now();
 
         try {
             const response = await fetch(url, {
@@ -215,6 +222,10 @@
                 body: body ? JSON.stringify(body) : undefined,
                 signal: controller.signal
             });
+
+            const elapsed = Math.round(performance.now() - startedAt);
+            perfMetrics.latencies.push(elapsed);
+            if (perfMetrics.latencies.length > 20) perfMetrics.latencies.shift();
 
             const data = response.status === 204
                 ? null
@@ -419,7 +430,17 @@
         if (!detectedPeople) missing.push("people count");
         if (!needs.length) missing.push("specific supply need");
 
-        return { type, needs: needs.length ? needs : ["Blankets (default)"], vulnerable, detectedPeople, missing };
+        const signals = (needs.length > 0 ? 1 : 0) + (detectedPeople ? 1 : 0) + (vulnerable ? 1 : 0);
+        const confidence = signals >= 3 ? "High" : signals >= 1 ? "Medium" : "Low";
+
+        return {
+            type,
+            needs: needs.length ? needs : ["Blankets (default)"],
+            vulnerable,
+            detectedPeople,
+            missing,
+            confidence
+        };
     }
 
     function readOfflineQueue() {
@@ -491,13 +512,17 @@
         let syncedCount = 0;
 
         for (const item of queue) {
+            perfMetrics.offlineAttempted += 1;
             const alreadyActive = state.reports.some(
                 (r) =>
                     r.status !== "RESOLVED" &&
                     r.location.toLowerCase() === item.location.toLowerCase() &&
                     r.description.toLowerCase() === item.description.toLowerCase()
             );
-            if (alreadyActive) continue;
+            if (alreadyActive) {
+                perfMetrics.offlineSynced += 1;
+                continue;
+            }
 
             try {
                 const created = await ReportService.create(item);
@@ -507,6 +532,7 @@
                 ];
                 addAudit(created.reportId, "Synced from offline queue");
                 syncedCount += 1;
+                perfMetrics.offlineSynced += 1;
             } catch {
                 remaining.push(item);
             }
@@ -812,7 +838,8 @@
             }
         }
 
-        const active = state.reports.filter((r) => r.status !== "RESOLVED").sort(compareReports);
+        const list = state.reports;
+        const active = list.filter((r) => r.status !== "RESOLVED").sort(compareReports);
 
         // 1. Area Heatmap Grouping
         const groups = {};
@@ -844,16 +871,40 @@
         let stockLeft = Math.max(0, Number(state.blanketStock) || 0);
         let allocated = 0;
         let unmet = 0;
-        const plan = [];
+        const fairnessRows = [];
 
         active.forEach((r) => {
             const need = Number(r.peopleCount) || 0;
             const give = Math.min(stockLeft, need);
+            const gap = need - give;
             stockLeft -= give;
             allocated += give;
-            unmet += (need - give);
-            if (give > 0) plan.push(`${r.reportId} (${give}/${need})`);
+            unmet += gap;
+            fairnessRows.push(
+                `${r.reportId} [${urgencyKey(r.urgency)}·${r.urgencyScore}]: ${give}/${need}` +
+                (gap > 0 ? ` (${gap} unmet)` : "")
+            );
         });
+
+        // 3. End-to-End Performance Measurements
+        const completeCount = list.filter(
+            (r) => r.location.trim().length >= 3 && r.peopleCount > 0 && r.description.trim().length >= 10
+        ).length;
+        const completePct = list.length ? Math.round((completeCount / list.length) * 100) : 100;
+
+        const totalPeople = list.reduce((s, r) => s + (Number(r.peopleCount) || 0), 0);
+        const resolvedPeople = list
+            .filter((r) => r.status === "RESOLVED")
+            .reduce((s, r) => s + (Number(r.peopleCount) || 0), 0);
+        const fulfilledPct = totalPeople ? Math.round((resolvedPeople / totalPeople) * 100) : 0;
+
+        const avgLatency = perfMetrics.latencies.length
+            ? `${Math.round(perfMetrics.latencies.reduce((a, b) => a + b, 0) / perfMetrics.latencies.length)} ms`
+            : "Preview mode";
+
+        const syncRate = perfMetrics.offlineAttempted
+            ? `${Math.round((perfMetrics.offlineSynced / perfMetrics.offlineAttempted) * 100)}% (${perfMetrics.offlineSynced}/${perfMetrics.offlineAttempted})`
+            : "Ready";
 
         box.innerHTML =
             `<div>` +
@@ -873,9 +924,16 @@
                     `<span>Remaining: <strong>${stockLeft}</strong></span>` +
                     `<span style="color:${unmet > 0 ? "#fca5a5" : "#5eead4"};">Unmet shortage: <strong>${unmet}</strong></span>` +
                 `</div>` +
-                (plan.length
-                    ? `<div style="width:100%;font-size:0.78rem;opacity:.8;">Priority order (Urgency → Score → Earliest report): ${esc(plan.slice(0, 5).join(" → "))}</div>`
+                (fairnessRows.length
+                    ? `<div style="width:100%;font-size:0.78rem;opacity:.82;">Fairness order (Urgency → Score → Earliest): ${esc(fairnessRows.slice(0, 4).join(" · "))}</div>`
                     : "") +
+            `</div>` +
+            `<div style="border-top:1px solid rgba(148,163,184,0.18);padding-top:8px;display:flex;flex-wrap:wrap;gap:14px;font-size:0.78rem;opacity:.85;">` +
+                `<span><strong>System Metrics:</strong></span>` +
+                `<span>Complete reports: <strong>${completePct}%</strong></span>` +
+                `<span>Demand fulfilled: <strong>${fulfilledPct}%</strong></span>` +
+                `<span>Avg API response: <strong>${esc(avgLatency)}</strong></span>` +
+                `<span>Offline sync: <strong>${esc(syncRate)}</strong></span>` +
             `</div>`;
 
         box.querySelectorAll("button[data-heat-area]").forEach((btn) => {
@@ -1377,11 +1435,13 @@
                 return;
             }
             const parsed = analyzeEmergencyText(text);
+            const confColor = parsed.confidence === "High" ? "#5eead4" : parsed.confidence === "Medium" ? "#ffd166" : "#fca5a5";
             insightBox.style.display = "block";
             insightBox.innerHTML =
                 `<strong>Smart Triage Preview:</strong> ${esc(parsed.type)} · Needs: <strong>${esc(parsed.needs.join(", "))}</strong>` +
                 (parsed.vulnerable ? ` · <span style="color:#fda4af;">Vulnerable detected</span>` : "") +
-                (parsed.missing.length ? `<div style="opacity:.75;margin-top:2px;">Tip: consider adding ${esc(parsed.missing.join(" & "))}.</div>` : "");
+                `<div style="margin-top:3px;font-size:0.75rem;">Confidence: <strong style="color:${confColor};">${esc(parsed.confidence)}</strong> · Coordinator verification: <strong>Pending</strong> (review before submitting)</div>` +
+                (parsed.missing.length ? `<div style="opacity:.75;margin-top:2px;">Missing details: ${esc(parsed.missing.join(" & "))}.</div>` : "");
         };
 
         desc.addEventListener("input", debounce(updateInsights, 200));
@@ -1400,7 +1460,7 @@
                 field.hasVulnerable.checked = true;
             }
             updateInsights();
-            showToast("Smart extraction applied", `Detected: ${parsed.type} (${parsed.needs.join(", ")}).`, "teal");
+            showToast("Smart extraction applied", `Confidence: ${parsed.confidence}. Please verify before submitting.`, "teal");
         });
 
         const startVoice = (lang, label) => {
