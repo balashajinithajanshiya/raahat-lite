@@ -338,7 +338,7 @@
     };
 
     /* =================================================================
-5. STATE, SLA TIMERS, AUDIT LOG, DUPLICATE, OFFLINE QUEUE & STOCK
+5. STATE, SLA TIMERS, AUDIT LOG, DELIVERY REFS & OFFLINE QUEUE
        ================================================================= */
     const state = {
         reports: [],
@@ -348,7 +348,8 @@
         newId: "",
         focusId: "",
         busy: false,
-        blanketStock: 25
+        blanketStock: 25,
+        accessibleMode: false
     };
 
     const localIds = new Set();
@@ -356,7 +357,19 @@
 
     const slaDeadlines = new Map(); // reportId -> timestamp ms
     const auditLogs = new Map();    // reportId -> [{ time, text }]
+    const deliveryRefs = new Map(); // reportId -> { ref, time }
     let slaTickId = null;
+
+    function generateDeliveryRef(reportId) {
+        const suffix = String(Math.floor(1000 + Math.random() * 9000));
+        const cleanId = String(reportId).replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase();
+        const time = new Intl.DateTimeFormat("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true
+        }).format(new Date());
+        return { ref: `DLV-${cleanId}-${suffix}`, time };
+    }
 
     function addAudit(reportId, text) {
         const list = auditLogs.get(reportId) || [];
@@ -800,8 +813,12 @@
         if (exportBtn) {
             exportBtn.addEventListener("click", () => {
                 const csvEsc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-                const header = ["reportId", "location", "urgency", "urgencyScore", "status", "peopleCount", "hasVulnerable", "volunteerId", "createdAt", "reason"];
-                const rows = list.map((r) => header.map((k) => csvEsc(r[k])).join(","));
+                const header = ["reportId", "location", "urgency", "urgencyScore", "status", "peopleCount", "hasVulnerable", "volunteerId", "deliveryRef", "createdAt", "reason"];
+                const rows = list.map((r) => {
+                    const dlv = deliveryRefs.get(r.reportId);
+                    const rowObj = { ...r, deliveryRef: dlv ? dlv.ref : "" };
+                    return header.map((k) => csvEsc(rowObj[k])).join(",");
+                });
                 const csv = [header.join(","), ...rows].join("\n");
 
                 const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1069,12 +1086,27 @@
                </button>`
             : "";
 
+        const whatsappBtn = r.status === "ASSIGNED"
+            ? `<button type="button"
+                class="act act-accept"
+                data-whatsapp="${esc(r.reportId)}"
+                aria-label="Send report ${esc(r.reportId)} via WhatsApp"
+                style="border-color:rgba(94,234,212,0.45);color:#5eead4;">
+                WhatsApp
+               </button>`
+            : "";
+
+        const dlvInfo = deliveryRefs.get(r.reportId);
+        const dlvSuffix = dlvInfo
+            ? ` · Ref: <strong>${esc(dlvInfo.ref)}</strong> (${esc(dlvInfo.time)})`
+            : "";
+
         const actions = resolved
             ? `<p class="card-done">
                     <svg class="icon" aria-hidden="true">
                         <use href="#i-check"/>
                     </svg>
-                    Relief delivered. This report is resolved.
+                    Relief delivered. This report is resolved.${dlvSuffix}
                </p>`
             : `<div class="card-actions">
                     <button type="button"
@@ -1116,6 +1148,7 @@
                     </button>
 
                     ${conflictBtn}
+                    ${whatsappBtn}
                </div>`;
 
         return `
@@ -1250,7 +1283,7 @@
     }
 
     /* =================================================================
-7. ACTIONS (Accept / Decline / Reassign / Delivered / Test 409)
+7. ACTIONS (Accept / Decline / Reassign / Delivered / 409 / WhatsApp)
        ================================================================= */
     function readVolunteerId() {
         const value = els.volunteerInput.value.trim();
@@ -1267,6 +1300,25 @@
         }
 
         return value;
+    }
+
+    function dispatchWhatsApp(reportId) {
+        const r = state.reports.find((item) => item.reportId === reportId);
+        if (!r) return;
+
+        const text = [
+            `Raahat-Lite Dispatch — ${r.reportId} (${urgencyKey(r.urgency)} · Score ${r.urgencyScore})`,
+            `Volunteer: ${r.volunteerId || "Assigned"}`,
+            `Location: ${r.location}`,
+            `People: ${r.peopleCount} | Vulnerable: ${r.hasVulnerable ? "Yes" : "No"}`,
+            `Est. blankets: ~${r.peopleCount}`,
+            r.description ? `Details: ${r.description}` : ""
+        ].filter(Boolean).join("\n");
+
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+        addAudit(reportId, `WhatsApp dispatch prepared for ${r.volunteerId || "volunteer"}`);
+        render();
+        showToast("WhatsApp dispatch opened", `Pre-filled relief details for ${reportId}.`, "teal");
     }
 
     async function simulateConflict(reportId) {
@@ -1328,6 +1380,7 @@
                 (r) => r.reportId === reportId ? updated : r
             );
 
+            let dlvRefText = "";
             if (action === "accept") {
                 slaDeadlines.set(reportId, Date.now() + SLA_SECONDS * 1000);
                 addAudit(reportId, `Claimed by ${volunteerId}`);
@@ -1340,7 +1393,10 @@
                 if (!isAuto) addAudit(reportId, "Manually reassigned");
             } else if (action === "deliver") {
                 slaDeadlines.delete(reportId);
-                addAudit(reportId, "Relief delivered — RESOLVED");
+                const dlv = generateDeliveryRef(reportId);
+                deliveryRefs.set(reportId, dlv);
+                dlvRefText = ` Ref: ${dlv.ref}.`;
+                addAudit(reportId, `Relief delivered — Verified Ref ${dlv.ref}`);
             }
 
             state.focusId = reportId;
@@ -1371,7 +1427,7 @@
 
                 deliver: [
                     `${reportId} resolved`,
-                    `Relief marked as delivered. ${simulated}`,
+                    `Relief marked as delivered.${dlvRefText} ${simulated}`,
                     "teal"
                 ]
             };
@@ -1393,7 +1449,7 @@
     }
 
     /* =================================================================
-8. REPORT FORM, VOICE INPUT (EN / TA) & SMART PARSER
+8. REPORT FORM, VOICE INPUT (EN / TA), SMART PARSER & ACCESSIBILITY
        ================================================================= */
     const field = {
         location: $("#locationInput"),
@@ -1408,6 +1464,32 @@
         peopleCount: $("#peopleCountError"),
         description: $("#descriptionError")
     };
+
+    function initAccessibilityToggle() {
+        if (!els.modeBadge || !els.modeBadge.parentElement || document.getElementById("a11yToggleBtn")) return;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = "a11yToggleBtn";
+        btn.className = "act act-decline";
+        btn.style.cssText = "margin-left:8px;padding:4px 10px;font-size:0.78rem;";
+        btn.textContent = "Aa+ High Contrast";
+        btn.setAttribute("aria-pressed", "false");
+        els.modeBadge.insertAdjacentElement("afterend", btn);
+
+        btn.addEventListener("click", () => {
+            state.accessibleMode = !state.accessibleMode;
+            document.documentElement.style.fontSize = state.accessibleMode ? "115%" : "";
+            document.body.style.filter = state.accessibleMode ? "contrast(1.18)" : "";
+            btn.setAttribute("aria-pressed", String(state.accessibleMode));
+            btn.textContent = state.accessibleMode ? "Aa Standard View" : "Aa+ High Contrast";
+            showToast(
+                state.accessibleMode ? "Accessibility mode enabled" : "Standard view restored",
+                state.accessibleMode ? "Larger text and higher contrast active." : "",
+                "ice"
+            );
+        });
+    }
 
     function initVoiceAndParser() {
         const desc = field.description;
@@ -2129,6 +2211,12 @@
                 return;
             }
 
+            const whatsappButton = event.target.closest("button[data-whatsapp]");
+            if (whatsappButton) {
+                dispatchWhatsApp(whatsappButton.dataset.whatsapp);
+                return;
+            }
+
             const button = event.target.closest(
                 "button[data-action]"
             );
@@ -2226,6 +2314,7 @@
             CONFIG.DEFAULT_VOLUNTEER_ID;
 
         renderModeUI();
+        initAccessibilityToggle();
         initStars();
         Snowfall.init();
         initNavigation();
