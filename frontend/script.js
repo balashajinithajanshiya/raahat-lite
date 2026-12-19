@@ -327,7 +327,7 @@
     };
 
     /* =================================================================
-5. STATE, SLA TIMERS, AUDIT LOG, DUPLICATE & OFFLINE QUEUE
+5. STATE, SLA TIMERS, AUDIT LOG, DUPLICATE, OFFLINE QUEUE & STOCK
        ================================================================= */
     const state = {
         reports: [],
@@ -336,7 +336,8 @@
         loadError: "",
         newId: "",
         focusId: "",
-        busy: false
+        busy: false,
+        blanketStock: 25
     };
 
     const localIds = new Set();
@@ -396,6 +397,29 @@
             const hay = r.location.toLowerCase();
             return hay.includes(needle) || needle.includes(hay);
         }) || null;
+    }
+
+    function analyzeEmergencyText(text) {
+        const lower = text.toLowerCase();
+        const needs = [];
+        if (/blanket|shiver|cold|freezing|குளிர்|போர்வை/.test(lower)) needs.push("Blankets");
+        if (/shelter|street|bench|bridge|underpass|open|தங்குமிடம்/.test(lower)) needs.push("Shelter");
+        if (/food|hungry|water|tea|உணவு/.test(lower)) needs.push("Warm Food");
+        if (/sick|fever|medical|breath|unconscious|மருத்துவ/.test(lower)) needs.push("Medical Check");
+
+        const vulnerable = /elderly|old|grandmother|grandfather|child|children|baby|infant|pregnant|disabled|குழந்தை|முதியவர்/.test(lower);
+        const numMatch = lower.match(/\b(\d{1,3})\b/);
+        const detectedPeople = numMatch ? Number(numMatch[1]) : null;
+
+        let type = "Cold-Wave Exposure";
+        if (/heating|shelter/.test(lower)) type = "Shelter / Heating Failure";
+        else if (/medical|sick|unconscious/.test(lower)) type = "Cold + Medical Risk";
+
+        const missing = [];
+        if (!detectedPeople) missing.push("people count");
+        if (!needs.length) missing.push("specific supply need");
+
+        return { type, needs: needs.length ? needs : ["Blankets (default)"], vulnerable, detectedPeople, missing };
     }
 
     function readOfflineQueue() {
@@ -769,54 +793,101 @@
         }
     }
 
-    function renderAreaClusters() {
+    function renderHeatmapAndOptimizer() {
         const anchor = document.getElementById("impactSummaryBar");
         if (!anchor || !anchor.parentElement) return;
 
-        let box = document.getElementById("areaClusterBar");
+        let box = document.getElementById("intelligenceHub");
         if (!box) {
             box = document.createElement("div");
-            box.id = "areaClusterBar";
+            box.id = "intelligenceHub";
             box.style.cssText =
-                "margin:-8px 0 18px 0;padding:12px 16px;border-radius:12px;" +
-                "background:rgba(30,41,59,0.5);border:1px solid rgba(148,163,184,0.18);" +
-                "font-size:0.85rem;display:flex;flex-wrap:wrap;gap:10px;align-items:center;";
+                "margin:-8px 0 18px 0;padding:14px 16px;border-radius:14px;" +
+                "background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.2);" +
+                "font-size:0.86rem;display:grid;gap:14px;";
             anchor.insertAdjacentElement("afterend", box);
         }
 
+        const active = state.reports.filter((r) => r.status !== "RESOLVED").sort(compareReports);
+
+        // 1. Area Heatmap Grouping
         const groups = {};
-        state.reports
-            .filter((r) => r.status !== "RESOLVED")
-            .forEach((r) => {
-                const label = (r.location || "Unknown").split(",")[0].trim();
-                const area = label.toLowerCase();
-                if (!groups[area]) {
-                    groups[area] = { label, count: 0, people: 0, critical: 0 };
-                }
-                groups[area].count += 1;
-                groups[area].people += Number(r.peopleCount) || 0;
-                if (urgencyKey(r.urgency) === "CRITICAL") groups[area].critical += 1;
-            });
+        active.forEach((r) => {
+            const label = (r.location || "Unknown").split(",")[0].trim();
+            const key = label.toLowerCase();
+            if (!groups[key]) groups[key] = { label, count: 0, people: 0, maxScore: 0 };
+            groups[key].count += 1;
+            groups[key].people += Number(r.peopleCount) || 0;
+            groups[key].maxScore = Math.max(groups[key].maxScore, Number(r.urgencyScore) || 0);
+        });
+        const rankedAreas = Object.values(groups).sort((a, b) => b.maxScore - a.maxScore || b.people - a.people);
 
-        const ranked = Object.values(groups)
-            .sort((a, b) => b.count - a.count || b.people - a.people)
-            .slice(0, 4);
+        const heatTiles = rankedAreas.length
+            ? rankedAreas.map((g) => {
+                const bg = g.maxScore >= 80
+                    ? "rgba(239,68,68,0.22);border-color:rgba(248,113,113,0.55)"
+                    : g.maxScore >= 50
+                        ? "rgba(245,158,11,0.2);border-color:rgba(251,191,36,0.5)"
+                        : "rgba(34,197,94,0.18);border-color:rgba(74,222,128,0.45)";
+                return `<button type="button" data-heat-area="${esc(g.label)}" style="text-align:left;cursor:pointer;color:inherit;padding:8px 12px;border-radius:10px;border:1px solid;background:${bg};">` +
+                    `<strong style="display:block;">${esc(g.label)}</strong>` +
+                    `<span style="opacity:.85;font-size:0.78rem;">${g.count} active · ${g.people} people · Peak ${g.maxScore}</span>` +
+                    `</button>`;
+            }).join("")
+            : `<span style="opacity:.7;">No active hotspots right now.</span>`;
 
-        if (!ranked.length) {
-            box.innerHTML = `<span style="opacity:.7;"><strong>Area Clusters:</strong> No active incidents to group.</span>`;
-            return;
-        }
+        // 2. Resource Optimiser (Priority-ordered blanket allocation)
+        let stockLeft = Math.max(0, Number(state.blanketStock) || 0);
+        let allocated = 0;
+        let unmet = 0;
+        const plan = [];
+
+        active.forEach((r) => {
+            const need = Number(r.peopleCount) || 0;
+            const give = Math.min(stockLeft, need);
+            stockLeft -= give;
+            allocated += give;
+            unmet += (need - give);
+            if (give > 0) plan.push(`${r.reportId} (${give}/${need})`);
+        });
 
         box.innerHTML =
-            `<strong style="margin-right:4px;">Area Clusters (estimate):</strong>` +
-            ranked
-                .map(
-                    (g) =>
-                        `<span style="padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.7);border:1px solid ${g.critical ? "rgba(255,107,107,0.45)" : "rgba(148,163,184,0.25)"};">` +
-                        `${esc(g.label)}: ${g.count} report${g.count === 1 ? "" : "s"} · ${g.people} people (~${g.people} blankets)` +
-                        `</span>`
-                )
-                .join("");
+            `<div>` +
+                `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">` +
+                    `<strong>Interactive Area Heatmap <span style="font-weight:400;opacity:.7;">(click an area to filter)</span></strong>` +
+                    `<span style="font-size:0.75rem;opacity:.75;">🔴 Critical (80+) · 🟠 High/Med · 🟢 Low</span>` +
+                `</div>` +
+                `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">${heatTiles}</div>` +
+            `</div>` +
+            `<div style="border-top:1px solid rgba(148,163,184,0.18);padding-top:10px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;">` +
+                `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">` +
+                    `<strong>Blanket Stock Optimiser:</strong>` +
+                    `<label style="display:inline-flex;align-items:center;gap:6px;">Available <input id="blanketStockInput" type="number" min="0" max="5000" value="${state.blanketStock}" style="width:68px;padding:3px 6px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.8);color:inherit;"></label>` +
+                `</div>` +
+                `<div style="display:flex;gap:12px;flex-wrap:wrap;">` +
+                    `<span style="color:#5eead4;">Allocated: <strong>${allocated}</strong></span>` +
+                    `<span>Remaining: <strong>${stockLeft}</strong></span>` +
+                    `<span style="color:${unmet > 0 ? "#fca5a5" : "#5eead4"};">Unmet shortage: <strong>${unmet}</strong></span>` +
+                `</div>` +
+                (plan.length ? `<div style="width:100%;font-size:0.78rem;opacity:.8;">Suggested priority dispatch (estimate): ${esc(plan.slice(0, 5).join(" → "))}</div>` : "") +
+            `</div>`;
+
+        box.querySelectorAll("button[data-heat-area]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                state.search = btn.dataset.heatArea;
+                els.searchInput.value = btn.dataset.heatArea;
+                renderBoard();
+                showToast("Filtered by area", `Showing incidents in "${btn.dataset.heatArea}".`, "ice");
+            });
+        });
+
+        const stockInput = document.getElementById("blanketStockInput");
+        if (stockInput) {
+            stockInput.addEventListener("change", (e) => {
+                state.blanketStock = Math.max(0, Number(e.target.value) || 0);
+                renderHeatmapAndOptimizer();
+            });
+        }
     }
 
     function compareReports(a, b) {
@@ -1093,7 +1164,7 @@
         renderCaseload();
         renderBoard();
         renderImpactSummary();
-        renderAreaClusters();
+        renderHeatmapAndOptimizer();
         renderOfflineQueueBar();
     }
 
@@ -1258,7 +1329,7 @@
     }
 
     /* =================================================================
-8. REPORT FORM & VOICE INPUT (EN / TA)
+8. REPORT FORM, VOICE INPUT (EN / TA) & SMART PARSER
        ================================================================= */
     const field = {
         location: $("#locationInput"),
@@ -1274,16 +1345,57 @@
         description: $("#descriptionError")
     };
 
-    function initVoiceReport() {
+    function initVoiceAndParser() {
         const desc = field.description;
         if (!desc || !desc.parentElement || document.getElementById("voiceReportBtn")) return;
 
         const bar = document.createElement("div");
-        bar.style.cssText = "display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;";
+        bar.style.cssText = "display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;align-items:center;";
         bar.innerHTML =
             `<button type="button" id="voiceReportBtn" class="act act-accept" style="font-size:0.8rem;padding:4px 10px;">🎙️ Speak (EN)</button>` +
-            `<button type="button" id="voiceReportTaBtn" class="act act-decline" style="font-size:0.8rem;padding:4px 10px;">🎙️ Speak (தமிழ்)</button>`;
+            `<button type="button" id="voiceReportTaBtn" class="act act-decline" style="font-size:0.8rem;padding:4px 10px;">🎙️ Speak (தமிழ்)</button>` +
+            `<button type="button" id="smartParseBtn" class="act act-deliver" style="font-size:0.8rem;padding:4px 10px;">✨ Auto-fill from text</button>`;
         desc.parentElement.insertBefore(bar, desc);
+
+        const insightBox = document.createElement("div");
+        insightBox.id = "smartParseInsights";
+        insightBox.style.cssText =
+            "margin-top:6px;padding:8px 10px;border-radius:8px;font-size:0.8rem;" +
+            "background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);display:none;";
+        desc.insertAdjacentElement("afterend", insightBox);
+
+        const updateInsights = () => {
+            const text = desc.value.trim();
+            if (text.length < 8) {
+                insightBox.style.display = "none";
+                return;
+            }
+            const parsed = analyzeEmergencyText(text);
+            insightBox.style.display = "block";
+            insightBox.innerHTML =
+                `<strong>AI Triage Preview:</strong> ${esc(parsed.type)} · Needs: <strong>${esc(parsed.needs.join(", "))}</strong>` +
+                (parsed.vulnerable ? ` · <span style="color:#fda4af;">Vulnerable detected</span>` : "") +
+                (parsed.missing.length ? `<div style="opacity:.75;margin-top:2px;">Tip: consider adding ${esc(parsed.missing.join(" & "))}.</div>` : "");
+        };
+
+        desc.addEventListener("input", debounce(updateInsights, 200));
+
+        document.getElementById("smartParseBtn").addEventListener("click", () => {
+            const text = desc.value.trim();
+            if (!text) {
+                showToast("Enter or speak a description first", "Type a short report to auto-extract fields.", "high");
+                return;
+            }
+            const parsed = analyzeEmergencyText(text);
+            if (parsed.detectedPeople && !field.peopleCount.value) {
+                field.peopleCount.value = String(parsed.detectedPeople);
+            }
+            if (parsed.vulnerable) {
+                field.hasVulnerable.checked = true;
+            }
+            updateInsights();
+            showToast("Smart extraction applied", `Detected: ${parsed.type} (${parsed.needs.join(", ")}).`, "teal");
+        });
 
         const startVoice = (lang, label) => {
             const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1300,7 +1412,8 @@
                 const text = event.results[0][0].transcript;
                 desc.value = desc.value ? `${desc.value} ${text}` : text;
                 desc.dispatchEvent(new Event("input", { bubbles: true }));
-                showToast("Voice captured", "Review the text before submitting.", "teal");
+                updateInsights();
+                showToast("Voice captured", "Review the extracted preview before submitting.", "teal");
             };
             recognition.onerror = () => {
                 showToast("Voice capture stopped", "Check microphone permission and try again.", "high");
@@ -1436,6 +1549,8 @@
 
             els.form.reset();
             field.count.textContent = "0";
+            const insightBox = document.getElementById("smartParseInsights");
+            if (insightBox) insightBox.style.display = "none";
 
             showFieldErrors({});
 
@@ -2050,7 +2165,7 @@
         initNavigation();
         initReveal();
         bindEvents();
-        initVoiceReport();
+        initVoiceAndParser();
         renderOfflineQueueBar();
         loadReports();
     }
