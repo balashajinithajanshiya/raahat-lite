@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Raahat-Lite | Cold-Wave Relief Dispatcher</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f1f5f9; padding: 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .safety { background: #1e293b; border-left: 4px solid #ef4444; padding: 10px 14px; border-radius: 6px; font-size: 0.9rem; margin-bottom: 16px; }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    .stat { background: #1e293b; padding: 12px; border-radius: 8px; text-align: center; }
+    .stat strong { display: block; font-size: 1.6rem; }
+    .panel { background: #1e293b; padding: 16px; border-radius: 10px; margin-bottom: 16px; }
+    label { display: block; font-size: 0.9rem; margin-bottom: 4px; color: #cbd5e1; }
+    input, textarea, select { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 1rem; margin-bottom: 10px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { padding: 10px 14px; border: none; border-radius: 6px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-sample { background: #475569; color: #fff; }
+    .btn-accept { background: #16a34a; color: #fff; }
+    .btn-decline { background: #d97706; color: #fff; }
+    .btn-deliver { background: #2563eb; color: #fff; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .filters button { background: #334155; color: #e2e8f0; }
+    .filters button.active { background: #3b82f6; color: #fff; }
+    .card { background: #1e293b; border-radius: 10px; padding: 14px; margin-bottom: 12px; border-left: 6px solid #64748b; }
+    .CRITICAL { border-left-color: #ef4444; }
+    .HIGH { border-left-color: #f97316; }
+    .MEDIUM { border-left-color: #eab308; }
+    .LOW { border-left-color: #22c55e; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 99px; font-size: 0.78rem; font-weight: 700; margin-right: 6px; }
+    .badge.CRITICAL { background: #ef4444; color: #fff; }
+    .badge.HIGH { background: #f97316; color: #fff; }
+    .badge.MEDIUM { background: #eab308; color: #0f172a; }
+    .badge.LOW { background: #22c55e; color: #0f172a; }
+    .reason { background: #0f172a; padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-size: 0.92rem; color: #fde68a; }
+    .meta { font-size: 0.85rem; color: #94a3b8; margin: 6px 0; }
+    .countdown { color: #fb923c; font-weight: 700; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .banner-err { background: #7f1d1d; color: #fecaca; padding: 10px; border-radius: 6px; margin-bottom: 12px; display: none; }
+    .empty { text-align: center; padding: 24px; color: #94a3b8; background: #1e293b; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Raahat-Lite</h1>
+        <div class="meta">Cold-Wave Relief Triage &amp; Volunteer Dispatcher (Local Demo)</div>
+      </div>
+      <button class="btn-sample" onclick="loadSamples()">Load 10 Sample Reports</button>
+    </header>
+
+    <div class="safety">
+      <strong>Safety note:</strong> Coordinates local volunteers using fictional demo data. Does <strong>not</strong> replace emergency services — for immediate danger, call <strong>112</strong>.
+    </div>
+
+    <div class="summary">
+      <div class="stat"><strong id="stat-open">0</strong>Open / Reassigned</div>
+      <div class="stat"><strong id="stat-critical">0</strong>Critical Cases</div>
+      <div class="stat"><strong id="stat-delivered">0</strong>Delivered</div>
+    </div>
+
+    <div id="err-banner" class="banner-err"></div>
+
+    <div class="panel">
+      <h2 style="margin-top:0; font-size:1.15rem;">Submit a New Report</h2>
+      <form id="report-form">
+        <label for="location">Location / Landmark</label>
+        <input id="location" required placeholder="e.g., North Sector Bus Stand Gate 3" />
+        <div class="row">
+          <div>
+            <label for="peopleCount">People Count</label>
+            <input id="peopleCount" type="number" min="1" value="1" required />
+          </div>
+          <div>
+            <label for="hasVulnerable">Children / Elderly / Vulnerable?</label>
+            <select id="hasVulnerable">
+              <option value="true">Yes (child, elderly, or ill)</option>
+              <option value="false">No</option>
+            </select>
+          </div>
+        </div>
+        <label for="notes">Details (blankets, shelter, weather)</label>
+        <textarea id="notes" rows="2" placeholder="e.g., Two small children, no blankets, freezing wind"></textarea>
+        <button type="submit" class="btn-primary">Submit Report</button>
+      </form>
+    </div>
+
+    <div class="controls">
+      <div class="filters">
+        <button class="active" onclick="setFilter('ALL', this)">All</button>
+        <button onclick="setFilter('OPEN', this)">Open</button>
+        <button onclick="setFilter('ASSIGNED', this)">Assigned</button>
+        <button onclick="setFilter('RESOLVED', this)">Resolved</button>
+      </div>
+      <div class="meta">Auto-refreshing every 5s • Mode: <span id="mode-label">Local API check</span></div>
+    </div>
+
+    <div id="list"></div>
+  </div>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:3000";
+    let incidents = [];
+    let currentFilter = "ALL";
+    let useLocalFallback = false;
+
+    const SAMPLE_REPORTS = [
+      { location: "North Sector Bus Stand Gate 3", peopleCount: 4, hasVulnerable: true, notes: "two small children, no blankets, freezing wind" },
+      { location: "Pinewood Railway Footbridge", peopleCount: 2, hasVulnerable: true, notes: "elderly couple, woman shivering badly, no warm clothes" },
+      { location: "Silver Oak Flyover Pillar 7", peopleCount: 2, hasVulnerable: true, notes: "mother with infant, wet mat, zero blankets" },
+      { location: "Maple Town Depot", peopleCount: 6, hasVulnerable: true, notes: "one elderly man, sharing one thin shawl" },
+      { location: "East Canal Market Shed", peopleCount: 3, hasVulnerable: false, notes: "exposed to cold air, no blankets, waiting 2 hours" },
+      { location: "Cedar Park Community Hall", peopleCount: 5, hasVulnerable: true, notes: "one young child coughing, need 4 blankets" },
+      { location: "Lakeview Clock Tower", peopleCount: 2, hasVulnerable: false, notes: "light jackets, need thick blankets" },
+      { location: "Old Mill Crossing Shelter", peopleCount: 3, hasVulnerable: false, notes: "shelter full, sitting outside with partial cover" },
+      { location: "Greenhill Auto Stand", peopleCount: 1, hasVulnerable: false, notes: "has blanket and sweater, asking for spare mat" },
+      { location: "Westgate Covered Veranda", peopleCount: 2, hasVulnerable: false, notes: "sheltered from wind, have blankets" }
+    ];
+
+    function scoreReport(r) {
+      let score = 20 + Math.min(r.peopleCount * 6, 25);
+      let reasons = [];
+      const text = (r.notes || "").toLowerCase();
+      if (r.hasVulnerable) { score += 35; reasons.push("vulnerable person present"); }
+      if (text.includes("no blanket") || text.includes("zero blanket")) { score += 20; reasons.push("no blankets"); }
+      if (text.includes("wet") || text.includes("shivering") || text.includes("freezing")) { score += 10; reasons.push("severe cold exposure"); }
+      if (r.peopleCount >= 4) reasons.push(`${r.peopleCount} people affected`);
+      score = Math.min(score, 100);
+      const urgency = score >= 80 ? "CRITICAL" : score >= 55 ? "HIGH" : score >= 35 ? "MEDIUM" : "LOW";
+      return { urgencyScore: score, urgency, reason: reasons.length ? reasons.join(" + ") : "Standard cold-weather check" };
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("err-banner");
+      el.textContent = msg;
+      el.style.display = msg ? "block" : "none";
+    }
+
+    async function fetchIncidents() {
+      if (useLocalFallback) return render();
+      try {
+        const res = await fetch(`${API_BASE}/incidents`);
+        if (!res.ok) throw new Error("API returned " + res.status);
+        incidents = await res.json();
+        document.getElementById("mode-label").textContent = "Live SAM API";
+        showError("");
+      } catch (e) {
+        useLocalFallback = true;
+        document.getElementById("mode-label").textContent = "Offline demo mode (API not running yet)";
+        showError("Could not reach SAM API at http://127.0.0.1:3000 — running in local demo mode until Charu's endpoints are live.");
+      }
+      render();
+    }
+
+    function makeIncident(r) {
+      const s = scoreReport(r);
+      return {
+        reportId: "rpt_" + Math.random().toString(36).slice(2, 8),
+        location: r.location,
+        peopleCount: Number(r.peopleCount),
+        hasVulnerable: Boolean(r.hasVulnerable),
+        urgency: s.urgency,
+        urgencyScore: s.urgencyScore,
+        reason: s.reason,
+        status: "OPEN",
+        volunteerId: "",
+        createdAt: Date.now(),
+        reassignAt: null
+      };
+    }
+
+    document.getElementById("report-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        location: document.getElementById("location").value.trim(),
+        peopleCount: Number(document.getElementById("peopleCount").value),
+        hasVulnerable: document.getElementById("hasVulnerable").value === "true",
+        notes: document.getElementById("notes").value.trim()
+      };
+      const item = makeIncident(payload);
+      if (!useLocalFallback) {
+        try {
+          await fetch(`${API_BASE}/reports`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
+        } catch (_) {}
+      }
+      incidents.push(item);
+      e.target.reset();
+      render();
+    });
+
+    function loadSamples() {
+      SAMPLE_REPORTS.forEach(r => incidents.push(makeIncident(r)));
+      render();
+    }
+
+    function acceptIncident(id) {
+      const item = incidents.find(x => x.reportId === id);
+      if (!item) return;
+      item.status = "ASSIGNED";
+      item.volunteerId = "Volunteer-A";
+      item.reassignAt = Date.now() + 45000; // 45s demo countdown
+      render();
+    }
+
+    function declineIncident(id) {
+      const item = incidents.find(x => x.reportId === id);
+      if (!item) return;
+      item.status = "REASSIGNED";
+      item.volunteerId = "Volunteer-B (backup)";
+      item.reassignAt = null;
+      render();
+    }
+
+    function resolveIncident(id) {
+      const item = incidents.find(x => x.reportId === id);
+      if (!item) return;
+      item.status = "RESOLVED";
+      item.reassignAt = null;
+      render();
+    }
+
+    function setFilter(f, btn) {
+      currentFilter = f;
+      document.querySelectorAll(".filters button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      render();
+    }
+
+    function render() {
+      const now = Date.now();
+      incidents.forEach(i => {
+        if (i.status === "ASSIGNED" && i.reassignAt && now >= i.reassignAt) {
+          i.status = "REASSIGNED";
+          i.volunteerId = "Volunteer-B (auto-reassigned)";
+          i.reassignAt = null;
+        }
+      });
+
+      const openCount = incidents.filter(i => i.status === "OPEN" || i.status === "REASSIGNED").length;
+      const critCount = incidents.filter(i => i.urgency === "CRITICAL" && i.status !== "RESOLVED").length;
+      const delCount = incidents.filter(i => i.status === "RESOLVED").length;
+      document.getElementById("stat-open").textContent = openCount;
+      document.getElementById("stat-critical").textContent = critCount;
+      document.getElementById("stat-delivered").textContent = delCount;
+
+      let filtered = [...incidents];
+      if (currentFilter === "OPEN") filtered = filtered.filter(i => i.status === "OPEN" || i.status === "REASSIGNED");
+      if (currentFilter === "ASSIGNED") filtered = filtered.filter(i => i.status === "ASSIGNED");
+      if (currentFilter === "RESOLVED") filtered = filtered.filter(i => i.status === "RESOLVED");
+
+      filtered.sort((a, b) => b.urgencyScore - a.urgencyScore);
+
+      const list = document.getElementById("list");
+      if (!filtered.length) {
+        list.innerHTML = `<div class="empty">No reports yet for this filter. Submit a report above or click <strong>Load 10 Sample Reports</strong>.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(i => {
+        const waitMin = Math.max(0, Math.floor((now - (i.createdAt || now)) / 60000));
+        let timerHtml = "";
+        if (i.status === "ASSIGNED" && i.reassignAt) {
+          const sec = Math.max(0, Math.ceil((i.reassignAt - now) / 1000));
+          timerHtml = ` • <span class="countdown">Reassigns in 0:${String(sec).padStart(2, "0")}</span>`;
+        }
+        return `
+          <div class="card ${i.urgency}">
+            <div>
+              <span class="badge ${i.urgency}">${i.urgency} (${i.urgencyScore})</span>
+              <strong>${i.location}</strong>
+            </div>
+            <div class="meta">People: ${i.peopleCount} • Status: <strong>${i.status}</strong>${i.volunteerId ? ` (${i.volunteerId})` : ""} • Waiting ${waitMin} min${timerHtml}</div>
+            <div class="reason"><strong>Why ranked here:</strong> ${i.reason}</div>
+            ${i.status !== "RESOLVED" ? `
+              <div class="actions">
+                <button class="btn-accept" onclick="acceptIncident('${i.reportId}')">Accept</button>
+                <button class="btn-decline" onclick="declineIncident('${i.reportId}')">Decline</button>
+                <button class="btn-deliver" onclick="resolveIncident('${i.reportId}')">Delivered</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    fetchIncidents();
+    setInterval(render, 1000);
+    setInterval(fetchIncidents, 5000);
+  </script>
+</body>
+</html>
