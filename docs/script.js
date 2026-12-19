@@ -658,6 +658,56 @@
         }
     }
 
+    function renderAreaClusters() {
+        const anchor = document.getElementById("impactSummaryBar");
+        if (!anchor || !anchor.parentElement) return;
+
+        let box = document.getElementById("areaClusterBar");
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "areaClusterBar";
+            box.style.cssText =
+                "margin:-8px 0 18px 0;padding:12px 16px;border-radius:12px;" +
+                "background:rgba(30,41,59,0.5);border:1px solid rgba(148,163,184,0.18);" +
+                "font-size:0.85rem;display:flex;flex-wrap:wrap;gap:10px;align-items:center;";
+            anchor.insertAdjacentElement("afterend", box);
+        }
+
+        const groups = {};
+        state.reports
+            .filter((r) => r.status !== "RESOLVED")
+            .forEach((r) => {
+                const label = (r.location || "Unknown").split(",")[0].trim();
+                const area = label.toLowerCase();
+                if (!groups[area]) {
+                    groups[area] = { label, count: 0, people: 0, critical: 0 };
+                }
+                groups[area].count += 1;
+                groups[area].people += Number(r.peopleCount) || 0;
+                if (urgencyKey(r.urgency) === "CRITICAL") groups[area].critical += 1;
+            });
+
+        const ranked = Object.values(groups)
+            .sort((a, b) => b.count - a.count || b.people - a.people)
+            .slice(0, 4);
+
+        if (!ranked.length) {
+            box.innerHTML = `<span style="opacity:.7;"><strong>Area Clusters:</strong> No active incidents to group.</span>`;
+            return;
+        }
+
+        box.innerHTML =
+            `<strong style="margin-right:4px;">Area Clusters (estimate):</strong>` +
+            ranked
+                .map(
+                    (g) =>
+                        `<span style="padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.7);border:1px solid ${g.critical ? "rgba(255,107,107,0.45)" : "rgba(148,163,184,0.25)"};">` +
+                        `${esc(g.label)}: ${g.count} report${g.count === 1 ? "" : "s"} · ${g.people} people (~${g.people} blankets)` +
+                        `</span>`
+                )
+                .join("");
+    }
+
     function compareReports(a, b) {
         const resolvedDiff =
             (a.status === "RESOLVED") -
@@ -932,6 +982,7 @@
         renderCaseload();
         renderBoard();
         renderImpactSummary();
+        renderAreaClusters();
     }
 
     function renderModeUI() {
@@ -1095,7 +1146,7 @@
     }
 
     /* =================================================================
-8. REPORT FORM
+8. REPORT FORM & VOICE INPUT (EN / TA)
        ================================================================= */
     const field = {
         location: $("#locationInput"),
@@ -1110,6 +1161,44 @@
         peopleCount: $("#peopleCountError"),
         description: $("#descriptionError")
     };
+
+    function initVoiceReport() {
+        const desc = field.description;
+        if (!desc || !desc.parentElement || document.getElementById("voiceReportBtn")) return;
+
+        const bar = document.createElement("div");
+        bar.style.cssText = "display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap;";
+        bar.innerHTML =
+            `<button type="button" id="voiceReportBtn" class="act act-accept" style="font-size:0.8rem;padding:4px 10px;">🎙️ Speak (EN)</button>` +
+            `<button type="button" id="voiceReportTaBtn" class="act act-decline" style="font-size:0.8rem;padding:4px 10px;">🎙️ Speak (தமிழ்)</button>`;
+        desc.parentElement.insertBefore(bar, desc);
+
+        const startVoice = (lang, label) => {
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SR) {
+                showToast("Voice not supported", "Use Chrome or Edge for speech-to-text input.", "high");
+                return;
+            }
+            const recognition = new SR();
+            recognition.lang = lang;
+            recognition.interimResults = false;
+            showToast(`Listening (${label})...`, "Speak the situation clearly.", "ice");
+
+            recognition.onresult = (event) => {
+                const text = event.results[0][0].transcript;
+                desc.value = desc.value ? `${desc.value} ${text}` : text;
+                desc.dispatchEvent(new Event("input", { bubbles: true }));
+                showToast("Voice captured", "Review the text before submitting.", "teal");
+            };
+            recognition.onerror = () => {
+                showToast("Voice capture stopped", "Check microphone permission and try again.", "high");
+            };
+            recognition.start();
+        };
+
+        document.getElementById("voiceReportBtn").addEventListener("click", () => startVoice("en-IN", "English"));
+        document.getElementById("voiceReportTaBtn").addEventListener("click", () => startVoice("ta-IN", "Tamil"));
+    }
 
     function validateForm() {
         const errors = {};
@@ -1843,6 +1932,7 @@
         initNavigation();
         initReveal();
         bindEvents();
+        initVoiceReport();
         loadReports();
     }
 
