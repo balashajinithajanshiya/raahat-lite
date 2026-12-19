@@ -32,6 +32,7 @@
        ================================================================= */
     const API_ACTIVE = CONFIG.MODE === "API" && CONFIG.API_BASE_URL.trim() !== "";
     const SLA_SECONDS = 60;
+    const OFFLINE_QUEUE_KEY = "raahat_offline_queue_v1";
 
     const URGENCY_META = {
         PENDING:  { rank: 0, tone: "pending",  label: "Awaiting score" },
@@ -326,7 +327,7 @@
     };
 
     /* =================================================================
-5. STATE, SLA TIMERS, AUDIT LOG & DUPLICATE DETECTION
+5. STATE, SLA TIMERS, AUDIT LOG, DUPLICATE & OFFLINE QUEUE
        ================================================================= */
     const state = {
         reports: [],
@@ -395,6 +396,116 @@
             const hay = r.location.toLowerCase();
             return hay.includes(needle) || needle.includes(hay);
         }) || null;
+    }
+
+    function readOfflineQueue() {
+        try {
+            const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function saveOfflineQueue(queue) {
+        try {
+            localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+        } catch {
+            // Ignore storage quota errors
+        }
+    }
+
+    function enqueueOfflineReport(values) {
+        const queue = readOfflineQueue();
+        const exists = queue.some(
+            (q) =>
+                q.location.toLowerCase() === values.location.toLowerCase() &&
+                q.description.toLowerCase() === values.description.toLowerCase()
+        );
+        if (!exists) {
+            queue.push({ ...values, queuedAt: new Date().toISOString() });
+            saveOfflineQueue(queue);
+        }
+        renderOfflineQueueBar();
+    }
+
+    function renderOfflineQueueBar() {
+        if (!els.form || !els.form.parentElement) return;
+        const queue = readOfflineQueue();
+
+        let bar = document.getElementById("offlineQueueBar");
+        if (!queue.length) {
+            if (bar) bar.remove();
+            return;
+        }
+
+        if (!bar) {
+            bar = document.createElement("div");
+            bar.id = "offlineQueueBar";
+            bar.style.cssText =
+                "margin-bottom:14px;padding:10px 14px;border-radius:12px;" +
+                "background:rgba(255,209,102,0.12);border:1px solid rgba(255,209,102,0.4);" +
+                "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:0.88rem;";
+            els.form.parentElement.insertBefore(bar, els.form);
+        }
+
+        bar.innerHTML =
+            `<span><strong>Offline queue (${queue.length}):</strong> Saved locally and ready to sync when online.</span>` +
+            `<button type="button" id="syncOfflineBtn" class="act act-accept" style="padding:4px 12px;">Sync now</button>`;
+
+        const btn = document.getElementById("syncOfflineBtn");
+        if (btn) btn.addEventListener("click", syncOfflineQueue);
+    }
+
+    async function syncOfflineQueue() {
+        const queue = readOfflineQueue();
+        if (!queue.length || state.busy) return;
+
+        state.busy = true;
+        const remaining = [];
+        let syncedCount = 0;
+
+        for (const item of queue) {
+            const alreadyActive = state.reports.some(
+                (r) =>
+                    r.status !== "RESOLVED" &&
+                    r.location.toLowerCase() === item.location.toLowerCase() &&
+                    r.description.toLowerCase() === item.description.toLowerCase()
+            );
+            if (alreadyActive) continue;
+
+            try {
+                const created = await ReportService.create(item);
+                state.reports = [
+                    created,
+                    ...state.reports.filter((r) => r.reportId !== created.reportId)
+                ];
+                addAudit(created.reportId, "Synced from offline queue");
+                syncedCount += 1;
+            } catch {
+                remaining.push(item);
+            }
+        }
+
+        saveOfflineQueue(remaining);
+        state.busy = false;
+        renderOfflineQueueBar();
+        render();
+
+        if (syncedCount > 0) {
+            showToast(
+                `Synced ${syncedCount} offline report${syncedCount === 1 ? "" : "s"}`,
+                "Queued reports have been uploaded to the live board.",
+                "teal"
+            );
+        } else if (remaining.length > 0) {
+            showToast(
+                "Still offline",
+                `${remaining.length} report(s) remain safely queued locally.`,
+                "high"
+            );
+        }
     }
 
     /* =================================================================
@@ -983,6 +1094,7 @@
         renderBoard();
         renderImpactSummary();
         renderAreaClusters();
+        renderOfflineQueueBar();
     }
 
     function renderModeUI() {
@@ -1362,16 +1474,20 @@
             }, 2600);
 
         } catch (error) {
+            enqueueOfflineReport(values);
+            els.form.reset();
+            field.count.textContent = "0";
+            showFieldErrors({});
+
             setFormStatus(
-                "The report could not be submitted. " +
-                (error.message || ""),
-                "error"
+                "Connection unavailable — report saved to your offline queue and will sync automatically.",
+                "ok"
             );
 
             showToast(
-                "Report not submitted",
-                error.message || "Please try again.",
-                "critical"
+                "Saved to offline queue",
+                "Will sync automatically when connectivity returns.",
+                "high"
             );
 
         } finally {
@@ -1882,6 +1998,8 @@
             handleSubmit
         );
 
+        window.addEventListener("online", syncOfflineQueue);
+
         field.location.addEventListener(
             "input",
             debounce(() => {
@@ -1933,6 +2051,7 @@
         initReveal();
         bindEvents();
         initVoiceReport();
+        renderOfflineQueueBar();
         loadReports();
     }
 
