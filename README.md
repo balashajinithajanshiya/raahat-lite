@@ -26,3 +26,13 @@ Raahat-Lite answers one question: **"Who needs help first tonight, and who is go
 3. Build and run the SAM API:
    `cd raahat-backend && sam build && sam local start-api`
 4. Open the frontend page in your browser and connect to `http://127.0.0.1:3000`.
+**Safety Note:** Raahat-Lite is a hackathon prototype built to help coordinate local volunteers. It does **not** replace official emergency services (**112** in India). All sample locations, reports, and data in this repository are **fictional**.
+
+## Architecture
+```mermaid
+flowchart LR
+    UI["Web UI (Form & Priority List)"] --> API["SAM Local API (localhost:3000)"]
+    API --> POST["postReport Lambda"]
+    API --> GET["getIncidents Lambda"]
+    POST --> DDB[("DynamoDB Local\n(Incidents table)")]
+    GET --> DDB
