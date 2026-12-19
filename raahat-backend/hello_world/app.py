@@ -34,10 +34,11 @@ SEVERE_COLD_RE = re.compile(r"\b(wet|soaked|shivering|freezing|hypothermi\w*)\b"
 
 
 def get_table():
-    kwargs = {"region_name": "us-east-1"}
+    # Same region and dummy credentials as seed_db.py, so both see the same local data
+    kwargs = {"region_name": "ap-south-1"}
     if ENDPOINT:
         kwargs.update(endpoint_url=ENDPOINT,
-                      aws_access_key_id="local", aws_secret_access_key="local")  # dummy values, local only
+                      aws_access_key_id="dummy", aws_secret_access_key="dummy")  # dummy values, local only
     return boto3.resource("dynamodb", **kwargs).Table(TABLE_NAME)
 
 
