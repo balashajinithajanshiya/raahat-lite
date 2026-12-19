@@ -794,7 +794,7 @@
     }
 
     function renderHeatmapAndOptimizer() {
-        const anchor = document.getElementById("impactSummaryBar");
+        const anchor = document.getElementById("impactSummaryBar") || els.reportList;
         if (!anchor || !anchor.parentElement) return;
 
         let box = document.getElementById("intelligenceHub");
@@ -802,10 +802,14 @@
             box = document.createElement("div");
             box.id = "intelligenceHub";
             box.style.cssText =
-                "margin:-8px 0 18px 0;padding:14px 16px;border-radius:14px;" +
+                "margin:0 0 18px 0;padding:14px 16px;border-radius:14px;" +
                 "background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.2);" +
                 "font-size:0.86rem;display:grid;gap:14px;";
-            anchor.insertAdjacentElement("afterend", box);
+            if (anchor.id === "impactSummaryBar") {
+                anchor.insertAdjacentElement("afterend", box);
+            } else {
+                anchor.parentElement.insertBefore(box, anchor);
+            }
         }
 
         const active = state.reports.filter((r) => r.status !== "RESOLVED").sort(compareReports);
@@ -836,7 +840,7 @@
             }).join("")
             : `<span style="opacity:.7;">No active hotspots right now.</span>`;
 
-        // 2. Resource Optimiser (Priority-ordered blanket allocation)
+        // 2. Resource Optimiser (Priority-ordered: Urgency -> Score -> Earliest Report)
         let stockLeft = Math.max(0, Number(state.blanketStock) || 0);
         let allocated = 0;
         let unmet = 0;
@@ -869,7 +873,9 @@
                     `<span>Remaining: <strong>${stockLeft}</strong></span>` +
                     `<span style="color:${unmet > 0 ? "#fca5a5" : "#5eead4"};">Unmet shortage: <strong>${unmet}</strong></span>` +
                 `</div>` +
-                (plan.length ? `<div style="width:100%;font-size:0.78rem;opacity:.8;">Suggested priority dispatch (estimate): ${esc(plan.slice(0, 5).join(" → "))}</div>` : "") +
+                (plan.length
+                    ? `<div style="width:100%;font-size:0.78rem;opacity:.8;">Priority order (Urgency → Score → Earliest report): ${esc(plan.slice(0, 5).join(" → "))}</div>`
+                    : "") +
             `</div>`;
 
         box.querySelectorAll("button[data-heat-area]").forEach((btn) => {
@@ -1373,7 +1379,7 @@
             const parsed = analyzeEmergencyText(text);
             insightBox.style.display = "block";
             insightBox.innerHTML =
-                `<strong>AI Triage Preview:</strong> ${esc(parsed.type)} · Needs: <strong>${esc(parsed.needs.join(", "))}</strong>` +
+                `<strong>Smart Triage Preview:</strong> ${esc(parsed.type)} · Needs: <strong>${esc(parsed.needs.join(", "))}</strong>` +
                 (parsed.vulnerable ? ` · <span style="color:#fda4af;">Vulnerable detected</span>` : "") +
                 (parsed.missing.length ? `<div style="opacity:.75;margin-top:2px;">Tip: consider adding ${esc(parsed.missing.join(" & "))}.</div>` : "");
         };
