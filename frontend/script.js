@@ -763,6 +763,16 @@
             ? `<dd class="is-mono">${esc(r.volunteerId)}</dd>`
             : '<dd class="is-muted">Not assigned</dd>';
 
+        const conflictBtn = r.status === "ASSIGNED"
+            ? `<button type="button"
+                class="act act-decline"
+                data-conflict="${esc(r.reportId)}"
+                aria-label="Test 409 conflict on report ${esc(r.reportId)}"
+                style="border-color:rgba(255,107,107,0.45);color:#fca5a5;">
+                Test 409
+               </button>`
+            : "";
+
         const actions = resolved
             ? `<p class="card-done">
                     <svg class="icon" aria-hidden="true">
@@ -808,6 +818,8 @@
                         ${canAct("deliver", r.status) ? "" : "disabled"}>
                         Delivered
                     </button>
+
+                    ${conflictBtn}
                </div>`;
 
         return `
@@ -940,7 +952,7 @@
     }
 
     /* =================================================================
-7. ACTIONS (Accept / Decline / Reassign / Delivered)
+7. ACTIONS (Accept / Decline / Reassign / Delivered / Test 409)
        ================================================================= */
     function readVolunteerId() {
         const value = els.volunteerInput.value.trim();
@@ -957,6 +969,36 @@
         }
 
         return value;
+    }
+
+    async function simulateConflict(reportId) {
+        const isLocal = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+        if (!API_ACTIVE || !isLocal) {
+            addAudit(reportId, "409 Conflict simulated — V-102 blocked");
+            render();
+            showToast(
+                `409 Conflict simulated on ${reportId}`,
+                "In live mode, DynamoDB conditional writes block V-102 from double-claiming.",
+                "critical"
+            );
+            return;
+        }
+
+        try {
+            await apiRequest("accept", {
+                params: { reportId },
+                body: { volunteerId: "V-102" }
+            });
+            showToast("Unexpected success", "Backend did not return 409 Conflict.", "high");
+        } catch (error) {
+            addAudit(reportId, "409 Conflict — V-102 blocked by DynamoDB");
+            render();
+            showToast(
+                `409 Conflict verified on ${reportId}`,
+                `DynamoDB blocked V-102: ${error.message}`,
+                "critical"
+            );
+        }
     }
 
     async function runAction(action, reportId, isAuto = false) {
@@ -1695,6 +1737,12 @@
        ================================================================= */
     function bindEvents() {
         els.reportList.addEventListener("click", (event) => {
+            const conflictButton = event.target.closest("button[data-conflict]");
+            if (conflictButton) {
+                simulateConflict(conflictButton.dataset.conflict);
+                return;
+            }
+
             const button = event.target.closest(
                 "button[data-action]"
             );
