@@ -7,12 +7,12 @@
     "use strict";
 
     /* =================================================================
-       1. CONFIGURATION
+1. CONFIGURATION
        ================================================================= */
     const CONFIG = Object.freeze({
         MODE: "API",
         API_BASE_URL: "http://127.0.0.1:3000",
-        REQUEST_TIMEOUT_MS: 8000,
+        REQUEST_TIMEOUT_MS: 35000,
 
         ENDPOINTS: Object.freeze({
             list:     { method: "GET",  path: "/incidents" },
@@ -28,9 +28,10 @@
     });
 
     /* =================================================================
-       2. CONSTANTS & SAMPLE DATA
+2. CONSTANTS & SAMPLE DATA
        ================================================================= */
     const API_ACTIVE = CONFIG.MODE === "API" && CONFIG.API_BASE_URL.trim() !== "";
+    const SLA_SECONDS = 60;
 
     const URGENCY_META = {
         PENDING:  { rank: 0, tone: "pending",  label: "Awaiting score" },
@@ -55,10 +56,10 @@
     };
 
     const WORKFLOW = {
-        accept:  { from: ["OPEN", "REASSIGNED"], to: "ASSIGNED" },
-        decline: { from: ["ASSIGNED"],           to: "OPEN" },
-        reassign:{ from: ["OPEN", "ASSIGNED"],   to: "REASSIGNED" },
-        deliver: { from: ["ASSIGNED"],           to: "RESOLVED" }
+        accept:   { from: ["OPEN", "REASSIGNED"], to: "ASSIGNED" },
+        decline:  { from: ["ASSIGNED"],           to: "OPEN" },
+        reassign: { from: ["OPEN", "ASSIGNED"],   to: "REASSIGNED" },
+        deliver:  { from: ["ASSIGNED"],           to: "RESOLVED" }
     };
 
     const SAMPLE_REPORTS = [
@@ -114,7 +115,7 @@
     ];
 
     /* =================================================================
-       3. UTILITIES
+3. UTILITIES
        ================================================================= */
     const $ = (selector, root = document) => root.querySelector(selector);
     const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -185,7 +186,7 @@
     }
 
     /* =================================================================
-       4. REPORT SERVICE
+4. REPORT SERVICE
        ================================================================= */
     async function apiRequest(name, { params = {}, body } = {}) {
         const endpoint = CONFIG.ENDPOINTS[name];
@@ -323,8 +324,9 @@
             });
         }
     };
-        /* =================================================================
-       5. STATE
+
+    /* =================================================================
+5. STATE, SLA TIMERS, AUDIT LOG & DUPLICATE DETECTION
        ================================================================= */
     const state = {
         reports: [],
@@ -339,8 +341,64 @@
     const localIds = new Set();
     const isSample = (id) => !API_ACTIVE && !localIds.has(id);
 
+    const slaDeadlines = new Map(); // reportId -> timestamp ms
+    const auditLogs = new Map();    // reportId -> [{ time, text }]
+    let slaTickId = null;
+
+    function addAudit(reportId, text) {
+        const list = auditLogs.get(reportId) || [];
+        const time = new Intl.DateTimeFormat("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false
+        }).format(new Date());
+        list.unshift({ time, text });
+        auditLogs.set(reportId, list.slice(0, 4));
+    }
+
+    function startSlaLoop() {
+        if (slaTickId) return;
+        slaTickId = setInterval(async () => {
+            const now = Date.now();
+            for (const [id, deadline] of Array.from(slaDeadlines.entries())) {
+                const report = state.reports.find((r) => r.reportId === id);
+                if (!report || report.status !== "ASSIGNED") {
+                    slaDeadlines.delete(id);
+                    continue;
+                }
+                const left = Math.max(0, Math.ceil((deadline - now) / 1000));
+                const badge = document.querySelector(`[data-sla="${CSS.escape(id)}"]`);
+                if (badge) {
+                    badge.textContent = `SLA 0:${String(left).padStart(2, "0")}`;
+                    badge.style.color = left <= 15 ? "#ff6b6b" : "#ffd166";
+                }
+                if (left === 0 && !state.busy) {
+                    slaDeadlines.delete(id);
+                    addAudit(id, `Volunteer ${report.volunteerId || "assigned"} timed out — auto-reassigned`);
+                    showToast(
+                        `${id} auto-reassigned`,
+                        "SLA expired before delivery. Case reopened for another volunteer.",
+                        "high"
+                    );
+                    await runAction("reassign", id, true);
+                }
+            }
+        }, 1000);
+    }
+
+    function findDuplicate(locationText) {
+        const needle = locationText.trim().toLowerCase();
+        if (needle.length < 4) return null;
+        return state.reports.find((r) => {
+            if (r.status === "RESOLVED") return false;
+            const hay = r.location.toLowerCase();
+            return hay.includes(needle) || needle.includes(hay);
+        }) || null;
+    }
+
     /* =================================================================
-       6. RENDERING
+6. RENDERING
        ================================================================= */
     const els = {
         statTotal: $("#statTotal"),
@@ -585,6 +643,18 @@
             ? `<p class="card-desc">${esc(r.description)}</p>`
             : "";
 
+        const slaBadge = r.status === "ASSIGNED" && slaDeadlines.has(r.reportId)
+            ? `<span class="badge" data-sla="${esc(r.reportId)}" style="border:1px solid rgba(255,209,102,.4);color:#ffd166;font-variant-numeric:tabular-nums;">SLA 0:${String(Math.max(0, Math.ceil((slaDeadlines.get(r.reportId) - Date.now()) / 1000))).padStart(2, "0")}</span>`
+            : "";
+
+        const auditList = auditLogs.get(r.reportId) || [];
+        const auditHtml = auditList.length
+            ? `<div class="card-reason" style="margin-top:8px;opacity:.9;">
+                <strong>Activity log</strong>
+                ${auditList.map((e) => `<div>${esc(e.time)} — ${esc(e.text)}</div>`).join("")}
+               </div>`
+            : "";
+
         const scoreRow = `
             <div class="score">
                 <span class="score-label">Urgency score</span>
@@ -660,6 +730,7 @@
                 <span class="badge tone-${statusTone}">
                     ${esc(statusLabel)}
                 </span>
+                ${slaBadge}
             </div>
 
             <div class="card-loc">
@@ -698,6 +769,7 @@
                 ${esc(r.reason || "No reason provided yet.")}
             </div>
 
+            ${auditHtml}
             ${actions}
         </article>`;
     }
@@ -770,8 +842,9 @@
             els.modeBadgeText.textContent = "Sample data";
         }
     }
-        /* =================================================================
-       7. ACTIONS (Accept / Decline / Reassign / Delivered)
+
+    /* =================================================================
+7. ACTIONS (Accept / Decline / Reassign / Delivered)
        ================================================================= */
     function readVolunteerId() {
         const value = els.volunteerInput.value.trim();
@@ -790,7 +863,7 @@
         return value;
     }
 
-    async function runAction(action, reportId) {
+    async function runAction(action, reportId, isAuto = false) {
         if (state.busy) return;
 
         const report = state.reports.find(
@@ -818,6 +891,21 @@
             state.reports = state.reports.map(
                 (r) => r.reportId === reportId ? updated : r
             );
+
+            if (action === "accept") {
+                slaDeadlines.set(reportId, Date.now() + SLA_SECONDS * 1000);
+                addAudit(reportId, `Claimed by ${volunteerId}`);
+                startSlaLoop();
+            } else if (action === "decline") {
+                slaDeadlines.delete(reportId);
+                addAudit(reportId, "Declined — returned to OPEN");
+            } else if (action === "reassign") {
+                slaDeadlines.delete(reportId);
+                if (!isAuto) addAudit(reportId, "Manually reassigned");
+            } else if (action === "deliver") {
+                slaDeadlines.delete(reportId);
+                addAudit(reportId, "Relief delivered — RESOLVED");
+            }
 
             state.focusId = reportId;
             render();
@@ -852,7 +940,9 @@
                 ]
             };
 
-            showToast(...messages[action]);
+            if (!isAuto) {
+                showToast(...messages[action]);
+            }
 
         } catch (error) {
             showToast(
@@ -867,7 +957,7 @@
     }
 
     /* =================================================================
-       8. REPORT FORM
+8. REPORT FORM
        ================================================================= */
     const field = {
         location: $("#locationInput"),
@@ -994,6 +1084,8 @@
                 localIds.add(created.reportId);
             }
 
+            addAudit(created.reportId, "Report created");
+
             state.search = "";
             state.filter = "ALL";
 
@@ -1062,7 +1154,7 @@
     }
 
     /* =================================================================
-       9. BOARD CONTROLS
+9. BOARD CONTROLS
        ================================================================= */
     function clearFilters() {
         state.search = "";
@@ -1082,6 +1174,17 @@
             state.reports = await ReportService.list();
 
         } catch (error) {
+            const isLocal = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+            if (!isLocal) {
+                state.reports = clone(SAMPLE_REPORTS).map(normalizeReport);
+                els.modeBadge.classList.remove("is-live");
+                els.modeBadgeText.textContent = "Sample data";
+                els.modeBannerText.innerHTML =
+                    "<strong>Demo preview (static host).</strong> Showing fictional sample data because the local backend is offline.";
+                render();
+                return;
+            }
+
             state.reports = [];
 
             state.loadError =
@@ -1098,8 +1201,9 @@
         localIds.clear();
         render();
     }
-        /* =================================================================
-       10. UI HELPERS
+
+    /* =================================================================
+10. UI HELPERS
        ================================================================= */
     function showToast(title, message = "", tone = "ice") {
         const toast = document.createElement("div");
@@ -1210,7 +1314,7 @@
     }
 
     /* =================================================================
-       11. WINTER ATMOSPHERE
+11. WINTER ATMOSPHERE
        ================================================================= */
     function initStars() {
         const container = $("#stars");
@@ -1491,7 +1595,7 @@
     })();
 
     /* =================================================================
-       12. INIT
+12. INIT
        ================================================================= */
     function bindEvents() {
         els.reportList.addEventListener("click", (event) => {
@@ -1543,6 +1647,21 @@
         els.form.addEventListener(
             "submit",
             handleSubmit
+        );
+
+        field.location.addEventListener(
+            "input",
+            debounce(() => {
+                const dup = findDuplicate(field.location.value);
+                if (dup) {
+                    setFormStatus(
+                        `Possible duplicate: ${dup.reportId} (${dup.urgency} · ${dup.urgencyScore}) is already ${dup.status} at "${dup.location}".`,
+                        "error"
+                    );
+                } else if (els.formStatus.textContent.startsWith("Possible duplicate:")) {
+                    setFormStatus("");
+                }
+            }, 250)
         );
 
         field.description.addEventListener("input", () => {
