@@ -1,19 +1,6 @@
 /* =====================================================================
    RAAHAT-LITE  |  Cold Wave Relief Coordination Platform
    Winter Hacks 2026  |  Vanilla JavaScript, no frameworks
-   ---------------------------------------------------------------------
-   1. CONFIGURATION  <-- the ONLY place you edit to connect a backend
-   2. Constants & sample data
-   3. Utilities
-   4. Report service (local simulation OR real API)
-   5. State
-   6. Rendering (stats, caseload, hero indicator, board)
-   7. Actions (accept / decline / delivered)
-   8. Report form
-   9. Board controls
-  10. UI helpers (toasts, nav, reveal)
-  11. Winter atmosphere (stars + snowfall with wind)
-  12. Init
    ===================================================================== */
 
 (() => {
@@ -21,34 +8,23 @@
 
     /* =================================================================
        1. CONFIGURATION
-       -----------------------------------------------------------------
-       To connect the real backend:
-         a) set MODE to "API"
-         b) set API_BASE_URL to your backend's base address
-         c) adjust the paths / methods in ENDPOINTS to match your routes
-       While API_BASE_URL is empty the app stays in LOCAL_SIMULATION mode,
-       so nothing is ever sent anywhere by accident.
        ================================================================= */
     const CONFIG = Object.freeze({
-        MODE: "LOCAL_SIMULATION",          // "LOCAL_SIMULATION" | "API"
-        API_BASE_URL: "",                  // fill in when the backend is ready
+        MODE: "API",
+        API_BASE_URL: "http://127.0.0.1:3000",
         REQUEST_TIMEOUT_MS: 8000,
 
-        // Route names and HTTP methods are placeholders. Match them to your backend.
-        // ":reportId" is replaced automatically.
         ENDPOINTS: Object.freeze({
-            list:    { method: "GET",   path: "/reports" },
-            create:  { method: "POST",  path: "/reports" },
-            accept:  { method: "PATCH", path: "/reports/:reportId/accept" },
-            decline: { method: "PATCH", path: "/reports/:reportId/decline" },
-            deliver: { method: "PATCH", path: "/reports/:reportId/deliver" }
+            list:     { method: "GET",  path: "/incidents" },
+            create:   { method: "POST", path: "/reports" },
+            accept:   { method: "POST", path: "/incidents/:reportId/accept" },
+            decline:  { method: "POST", path: "/incidents/:reportId/decline" },
+            reassign: { method: "POST", path: "/incidents/:reportId/reassign" },
+            deliver:  { method: "POST", path: "/incidents/:reportId/deliver" }
         }),
 
-        // Create body sent to the backend: { location, peopleCount, hasVulnerable, description }
-        // Accept body sent to the backend:  { volunteerId }
-
         DEFAULT_VOLUNTEER_ID: "V-101",
-        SUPPORTS_DECLINE_REASSIGN: true    // set false to hide Decline if your workflow has no such state
+        SUPPORTS_REASSIGN: true
     });
 
     /* =================================================================
@@ -56,7 +32,6 @@
        ================================================================= */
     const API_ACTIVE = CONFIG.MODE === "API" && CONFIG.API_BASE_URL.trim() !== "";
 
-    // Lower rank = shown first. PENDING = created locally, not yet scored by a backend.
     const URGENCY_META = {
         PENDING:  { rank: 0, tone: "pending",  label: "Awaiting score" },
         CRITICAL: { rank: 1, tone: "critical", label: "Critical" },
@@ -79,16 +54,13 @@
         RESOLVED: "teal"
     };
 
-    // Allowed status changes for each volunteer action
     const WORKFLOW = {
         accept:  { from: ["OPEN", "REASSIGNED"], to: "ASSIGNED" },
-        decline: { from: ["OPEN", "ASSIGNED"],   to: "REASSIGNED" },
+        decline: { from: ["ASSIGNED"],           to: "OPEN" },
+        reassign:{ from: ["OPEN", "ASSIGNED"],   to: "REASSIGNED" },
         deliver: { from: ["ASSIGNED"],           to: "RESOLVED" }
     };
 
-    // FICTIONAL SAMPLE DATA for the demo. This is NOT real emergency data.
-    // Fields follow the agreed data contract. "description" is an extra input field
-    // from the report form (it is not in the contract, so it is optional everywhere).
     const SAMPLE_REPORTS = [
         {
             reportId: "R001", location: "Silver Park", peopleCount: 5, hasVulnerable: true,
@@ -147,11 +119,21 @@
     const $ = (selector, root = document) => root.querySelector(selector);
     const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-    const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-    const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+    const HTML_ESCAPES = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    };
+
+    const esc = (value) =>
+        String(value ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 
     const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-    const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const prefersReducedMotion = () =>
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const debounce = (fn, wait = 150) => {
         let timer;
@@ -164,20 +146,27 @@
     const clone = (data) => JSON.parse(JSON.stringify(data));
 
     const timeFormatter = new Intl.DateTimeFormat("en-IN", {
-        day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: true
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
     });
+
     const formatTime = (iso) => {
         const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? "Time not available" : timeFormatter.format(date);
+        return Number.isNaN(date.getTime())
+            ? "Time not available"
+            : timeFormatter.format(date);
     };
 
     const urgencyKey = (value) => {
         const key = String(value ?? "").toUpperCase();
         return URGENCY_META[key] ? key : "PENDING";
     };
+
     const urgencyMeta = (value) => URGENCY_META[urgencyKey(value)];
 
-    /** Make sure every report has the contract fields in the right types. */
     function normalizeReport(raw) {
         return {
             ...raw,
@@ -190,38 +179,63 @@
             reason: String(raw.reason ?? ""),
             status: String(raw.status ?? "OPEN").toUpperCase(),
             volunteerId: String(raw.volunteerId ?? ""),
-            createdAt: String(raw.createdAt ?? "")
+            createdAt: String(raw.createdAt ?? ""),
+            description: String(raw.description ?? raw.notes ?? raw.text ?? "")
         };
     }
 
     /* =================================================================
        4. REPORT SERVICE
-       -----------------------------------------------------------------
-       One object, two behaviours:
-         - LOCAL_SIMULATION: works on the in-memory array only
-         - API: calls the endpoints listed in CONFIG
-       The rest of the app only ever talks to ReportService.
        ================================================================= */
     async function apiRequest(name, { params = {}, body } = {}) {
         const endpoint = CONFIG.ENDPOINTS[name];
-        const path = endpoint.path.replace(/:(\w+)/g, (_, key) => encodeURIComponent(params[key] ?? ""));
+
+        const path = endpoint.path.replace(
+            /:(\w+)/g,
+            (_, key) => encodeURIComponent(params[key] ?? "")
+        );
+
         const url = CONFIG.API_BASE_URL.replace(/\/+$/, "") + path;
 
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+        const timer = setTimeout(
+            () => controller.abort(),
+            CONFIG.REQUEST_TIMEOUT_MS
+        );
 
         try {
             const response = await fetch(url, {
                 method: endpoint.method,
-                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json"
+                },
                 body: body ? JSON.stringify(body) : undefined,
                 signal: controller.signal
             });
-            if (!response.ok) throw new Error(`The server answered with status ${response.status}.`);
-            return response.status === 204 ? null : await response.json();
+
+            const data = response.status === 204
+                ? null
+                : await response.json().catch(() => null);
+
+            if (!response.ok) {
+                const message =
+                    data?.error ||
+                    data?.message ||
+                    `The server answered with status ${response.status}.`;
+
+                throw new Error(message);
+            }
+
+            return data;
+
         } catch (error) {
-            if (error.name === "AbortError") throw new Error("The server took too long to respond.");
+            if (error.name === "AbortError") {
+                throw new Error("The server took too long to respond.");
+            }
+
             throw error;
+
         } finally {
             clearTimeout(timer);
         }
@@ -232,6 +246,7 @@
             const n = parseInt(String(r.reportId).replace(/\D/g, ""), 10);
             return Number.isNaN(n) ? max : Math.max(max, n);
         }, 0);
+
         return `R${String(highest + 1).padStart(3, "0")}`;
     }
 
@@ -239,18 +254,33 @@
         async list() {
             if (API_ACTIVE) {
                 const data = await apiRequest("list");
-                const rows = Array.isArray(data) ? data : (data?.reports ?? []);
+                const rows = Array.isArray(data)
+                    ? data
+                    : (data?.reports ?? []);
+
                 return rows.map(normalizeReport);
             }
+
             return clone(SAMPLE_REPORTS).map(normalizeReport);
         },
 
         async create(payload) {
             if (API_ACTIVE) {
-                return normalizeReport(await apiRequest("create", { body: payload }));
+                const body = {
+                    location: payload.location,
+                    peopleCount: payload.peopleCount,
+                    hasVulnerable: payload.hasVulnerable,
+                    notes: payload.description
+                };
+
+                const data = await apiRequest("create", { body });
+
+                return normalizeReport({
+                    ...data,
+                    description: data?.description ?? payload.description
+                });
             }
-            // LOCAL SIMULATION: urgency scoring belongs to the backend, so the browser
-            // does not invent a score. The report is stored as "awaiting score".
+
             return normalizeReport({
                 reportId: nextLocalId(state.reports),
                 location: payload.location,
@@ -268,20 +298,32 @@
 
         async transition(report, action, volunteerId) {
             if (API_ACTIVE) {
-                const body = action === "accept" ? { volunteerId } : undefined;
-                const data = await apiRequest(action, { params: { reportId: report.reportId }, body });
-                return normalizeReport(data ?? { ...report, status: WORKFLOW[action].to });
+                const body = action === "accept"
+                    ? { volunteerId }
+                    : undefined;
+
+                const data = await apiRequest(action, {
+                    params: { reportId: report.reportId },
+                    body
+                });
+
+                return normalizeReport(
+                    data ?? { ...report, status: WORKFLOW[action].to }
+                );
             }
-            // LOCAL SIMULATION: only the status and volunteer ID change.
+
             return normalizeReport({
                 ...report,
                 status: WORKFLOW[action].to,
-                volunteerId: action === "accept" ? volunteerId : action === "decline" ? "" : report.volunteerId
+                volunteerId: action === "accept"
+                    ? volunteerId
+                    : (action === "decline" || action === "reassign")
+                        ? ""
+                        : report.volunteerId
             });
         }
     };
-
-    /* =================================================================
+        /* =================================================================
        5. STATE
        ================================================================= */
     const state = {
@@ -289,12 +331,11 @@
         search: "",
         filter: "ALL",
         loadError: "",
-        newId: "",       // highlights a freshly created report
-        focusId: "",     // keeps keyboard focus on a card after an action
+        newId: "",
+        focusId: "",
         busy: false
     };
 
-    // Which reports came from this browser (shown as a small tag in demo mode only)
     const localIds = new Set();
     const isSample = (id) => !API_ACTIVE && !localIds.has(id);
 
@@ -336,6 +377,7 @@
     function setCount(el, value) {
         if (!el) return;
         if (el._countFrame) cancelAnimationFrame(el._countFrame);
+
         const from = Number(el.dataset.value ?? 0);
         el.dataset.value = String(value);
 
@@ -346,116 +388,198 @@
 
         const start = performance.now();
         const duration = 650;
+
         const tick = (now) => {
             const progress = Math.min(1, (now - start) / duration);
             const eased = 1 - Math.pow(1 - progress, 3);
-            el.textContent = String(Math.round(from + (value - from) * eased));
-            if (progress < 1) el._countFrame = requestAnimationFrame(tick);
+
+            el.textContent = String(
+                Math.round(from + (value - from) * eased)
+            );
+
+            if (progress < 1) {
+                el._countFrame = requestAnimationFrame(tick);
+            }
         };
+
         el._countFrame = requestAnimationFrame(tick);
     }
 
-    const isWaiting = (r) => r.status === "OPEN" || r.status === "REASSIGNED";
+    const isWaiting = (r) =>
+        r.status === "OPEN" || r.status === "REASSIGNED";
 
     function renderStats() {
         const list = state.reports;
+
         setCount(els.statTotal, list.length);
-        setCount(els.statCritical, list.filter((r) => urgencyKey(r.urgency) === "CRITICAL" && r.status !== "RESOLVED").length);
+
+        setCount(
+            els.statCritical,
+            list.filter(
+                (r) => urgencyKey(r.urgency) === "CRITICAL" &&
+                    r.status !== "RESOLVED"
+            ).length
+        );
+
         setCount(els.statOpen, list.filter(isWaiting).length);
-        setCount(els.statAssigned, list.filter((r) => r.status === "ASSIGNED").length);
-        setCount(els.statResolved, list.filter((r) => r.status === "RESOLVED").length);
+
+        setCount(
+            els.statAssigned,
+            list.filter((r) => r.status === "ASSIGNED").length
+        );
+
+        setCount(
+            els.statResolved,
+            list.filter((r) => r.status === "RESOLVED").length
+        );
     }
 
     function renderHeroIndicator() {
-        const waiting = state.reports.filter((r) => urgencyKey(r.urgency) === "CRITICAL" && isWaiting(r)).length;
+        const waiting = state.reports.filter(
+            (r) =>
+                urgencyKey(r.urgency) === "CRITICAL" &&
+                isWaiting(r)
+        ).length;
+
         setCount(els.heroCritical, waiting);
+
         els.heroCriticalText.textContent =
             waiting === 1
                 ? "critical case still waiting for a volunteer"
                 : "critical cases still waiting for a volunteer";
+
         els.heroSource.textContent = API_ACTIVE
             ? "Count is calculated from the reports returned by your backend."
             : "Count is calculated from the fictional sample reports in this demo.";
     }
 
     function renderCaseload() {
-        const active = state.reports.filter((r) => r.status !== "RESOLVED");
-        const order = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "PENDING"];
+        const active = state.reports.filter(
+            (r) => r.status !== "RESOLVED"
+        );
+
+        const order = [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "PENDING"
+        ];
+
         const counts = order.map((key) => ({
             key,
             meta: URGENCY_META[key],
-            count: active.filter((r) => urgencyKey(r.urgency) === key).length
+            count: active.filter(
+                (r) => urgencyKey(r.urgency) === key
+            ).length
         }));
 
         const total = active.length;
+
         els.distBar.setAttribute(
             "aria-label",
             total
-                ? "Active caseload: " + counts.filter((c) => c.count).map((c) => `${c.count} ${c.meta.label}`).join(", ")
+                ? "Active caseload: " +
+                    counts
+                        .filter((c) => c.count)
+                        .map((c) => `${c.count} ${c.meta.label}`)
+                        .join(", ")
                 : "No active reports"
         );
 
         els.distBar.innerHTML = total
             ? counts
                 .filter((c) => c.count)
-                .map((c) => `<span class="seg tone-${c.meta.tone}" style="width:${(c.count / total) * 100}%" title="${esc(c.meta.label)}: ${c.count}"></span>`)
+                .map(
+                    (c) =>
+                        `<span class="seg tone-${c.meta.tone}" style="width:${(c.count / total) * 100}%" title="${esc(c.meta.label)}: ${c.count}"></span>`
+                )
                 .join("")
             : '<span class="seg seg-empty"></span>';
 
         els.distLegend.innerHTML = counts
-            .map((c) => `<li><i class="dot tone-${c.meta.tone}"></i>${esc(c.meta.label)} <strong>${c.count}</strong></li>`)
+            .map(
+                (c) =>
+                    `<li><i class="dot tone-${c.meta.tone}"></i>${esc(c.meta.label)} <strong>${c.count}</strong></li>`
+            )
             .join("");
     }
 
     function compareReports(a, b) {
-        // Resolved work goes to the end so active emergencies stay on top.
-        const resolvedDiff = (a.status === "RESOLVED") - (b.status === "RESOLVED");
+        const resolvedDiff =
+            (a.status === "RESOLVED") -
+            (b.status === "RESOLVED");
+
         if (resolvedDiff) return resolvedDiff;
 
-        const rankDiff = urgencyMeta(a.urgency).rank - urgencyMeta(b.urgency).rank;
+        const rankDiff =
+            urgencyMeta(a.urgency).rank -
+            urgencyMeta(b.urgency).rank;
+
         if (rankDiff) return rankDiff;
 
-        if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
+        if (b.urgencyScore !== a.urgencyScore) {
+            return b.urgencyScore - a.urgencyScore;
+        }
 
-        // Same urgency and score: the report waiting longest comes first.
-        return (Date.parse(a.createdAt) - Date.parse(b.createdAt)) || a.reportId.localeCompare(b.reportId);
+        return (
+            Date.parse(a.createdAt) -
+            Date.parse(b.createdAt)
+        ) || a.reportId.localeCompare(b.reportId);
     }
 
     function getVisibleReports() {
         const query = state.search.trim().toLowerCase();
+
         return state.reports
             .filter((r) => {
-                const statusOk = state.filter === "ALL" || r.status === state.filter;
-                const searchOk = !query || r.location.toLowerCase().includes(query) || r.reportId.toLowerCase().includes(query);
+                const statusOk =
+                    state.filter === "ALL" ||
+                    r.status === state.filter;
+
+                const searchOk =
+                    !query ||
+                    r.location.toLowerCase().includes(query) ||
+                    r.reportId.toLowerCase().includes(query);
+
                 return statusOk && searchOk;
             })
             .sort(compareReports);
     }
 
     const canAct = (action, status) =>
-        WORKFLOW[action].from.includes(status) && (action !== "decline" || CONFIG.SUPPORTS_DECLINE_REASSIGN);
+        WORKFLOW[action].from.includes(status) &&
+        (action !== "reassign" || CONFIG.SUPPORTS_REASSIGN);
 
     function cardTemplate(r) {
         const key = urgencyKey(r.urgency);
         const meta = URGENCY_META[key];
         const pending = key === "PENDING";
         const resolved = r.status === "RESOLVED";
+
         const statusLabel = STATUS_LABEL[r.status] ?? r.status;
         const statusTone = STATUS_TONE[r.status] ?? "ice";
-        const score = pending ? null : clamp(r.urgencyScore, 0, 100);
+
+        const score = pending
+            ? null
+            : clamp(r.urgencyScore, 0, 100);
 
         const classes = [
             "report-card",
             `tone-${meta.tone}`,
             pending ? "is-pending" : "",
             resolved ? "is-resolved" : "",
-            key === "CRITICAL" && !resolved ? "is-critical-active" : "",
+            key === "CRITICAL" && !resolved
+                ? "is-critical-active"
+                : "",
             state.newId === r.reportId ? "is-new" : ""
         ].filter(Boolean).join(" ");
 
         const sourceTag = isSample(r.reportId)
             ? '<span class="src-tag">SAMPLE</span>'
-            : (!API_ACTIVE ? '<span class="src-tag">LOCAL</span>' : "");
+            : (!API_ACTIVE
+                ? '<span class="src-tag">LOCAL</span>'
+                : "");
 
         const description = r.description
             ? `<p class="card-desc">${esc(r.description)}</p>`
@@ -464,7 +588,9 @@
         const scoreRow = `
             <div class="score">
                 <span class="score-label">Urgency score</span>
-                <span class="score-track" role="presentation"><span class="score-fill" style="--score:${score ?? 0}%"></span></span>
+                <span class="score-track" role="presentation">
+                    <span class="score-fill" style="--score:${score ?? 0}%"></span>
+                </span>
                 <span class="score-num">${score === null ? "&ndash;" : score}</span>
             </div>`;
 
@@ -473,26 +599,73 @@
             : '<dd class="is-muted">Not assigned</dd>';
 
         const actions = resolved
-            ? `<p class="card-done"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Relief delivered. This report is resolved.</p>`
+            ? `<p class="card-done">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="#i-check"/>
+                    </svg>
+                    Relief delivered. This report is resolved.
+               </p>`
             : `<div class="card-actions">
-                    <button type="button" class="act act-accept" data-action="accept" data-id="${esc(r.reportId)}" aria-label="Accept report ${esc(r.reportId)}" ${canAct("accept", r.status) ? "" : "disabled"}>Accept</button>
-                    ${CONFIG.SUPPORTS_DECLINE_REASSIGN
-                        ? `<button type="button" class="act act-decline" data-action="decline" data-id="${esc(r.reportId)}" aria-label="Decline report ${esc(r.reportId)}" ${canAct("decline", r.status) ? "" : "disabled"}>Decline</button>`
+                    <button type="button"
+                        class="act act-accept"
+                        data-action="accept"
+                        data-id="${esc(r.reportId)}"
+                        aria-label="Accept report ${esc(r.reportId)}"
+                        ${canAct("accept", r.status) ? "" : "disabled"}>
+                        Accept
+                    </button>
+
+                    <button type="button"
+                        class="act act-decline"
+                        data-action="decline"
+                        data-id="${esc(r.reportId)}"
+                        aria-label="Decline report ${esc(r.reportId)}"
+                        ${canAct("decline", r.status) ? "" : "disabled"}>
+                        Decline
+                    </button>
+
+                    ${CONFIG.SUPPORTS_REASSIGN
+                        ? `<button type="button"
+                            class="act act-decline"
+                            data-action="reassign"
+                            data-id="${esc(r.reportId)}"
+                            aria-label="Reassign report ${esc(r.reportId)}"
+                            ${canAct("reassign", r.status) ? "" : "disabled"}>
+                            Reassign
+                           </button>`
                         : ""}
-                    <button type="button" class="act act-deliver" data-action="deliver" data-id="${esc(r.reportId)}" aria-label="Mark report ${esc(r.reportId)} as delivered" ${canAct("deliver", r.status) ? "" : "disabled"}>Delivered</button>
+
+                    <button type="button"
+                        class="act act-deliver"
+                        data-action="deliver"
+                        data-id="${esc(r.reportId)}"
+                        aria-label="Mark report ${esc(r.reportId)} as delivered"
+                        ${canAct("deliver", r.status) ? "" : "disabled"}>
+                        Delivered
+                    </button>
                </div>`;
 
         return `
-        <article class="${classes}" data-card="${esc(r.reportId)}" tabindex="-1" aria-label="Report ${esc(r.reportId)}, ${esc(meta.label)}, ${esc(statusLabel)}">
+        <article class="${classes}"
+            data-card="${esc(r.reportId)}"
+            tabindex="-1"
+            aria-label="Report ${esc(r.reportId)}, ${esc(meta.label)}, ${esc(statusLabel)}">
+
             <div class="card-head">
                 <span class="card-id">${esc(r.reportId)}</span>
                 ${sourceTag}
-                <span class="badge urgency-badge tone-${meta.tone}">${esc(meta.label)}</span>
-                <span class="badge tone-${statusTone}">${esc(statusLabel)}</span>
+                <span class="badge urgency-badge tone-${meta.tone}">
+                    ${esc(meta.label)}
+                </span>
+                <span class="badge tone-${statusTone}">
+                    ${esc(statusLabel)}
+                </span>
             </div>
 
             <div class="card-loc">
-                <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
+                <svg class="icon" aria-hidden="true">
+                    <use href="#i-pin"/>
+                </svg>
                 <h3>${esc(r.location)}</h3>
             </div>
 
@@ -500,10 +673,24 @@
             ${scoreRow}
 
             <dl class="meta">
-                <div><dt>People</dt><dd>${esc(r.peopleCount)}</dd></div>
-                <div><dt>Vulnerable people</dt><dd class="${r.hasVulnerable ? "is-yes" : "is-muted"}">${r.hasVulnerable ? "Yes, present" : "None reported"}</dd></div>
-                <div><dt>Volunteer ID</dt>${volunteerCell}</div>
-                <div><dt>Reported</dt><dd>${esc(formatTime(r.createdAt))}</dd></div>
+                <div>
+                    <dt>People</dt>
+                    <dd>${esc(r.peopleCount)}</dd>
+                </div>
+                <div>
+                    <dt>Vulnerable people</dt>
+                    <dd class="${r.hasVulnerable ? "is-yes" : "is-muted"}">
+                        ${r.hasVulnerable ? "Yes, present" : "None reported"}
+                    </dd>
+                </div>
+                <div>
+                    <dt>Volunteer ID</dt>
+                    ${volunteerCell}
+                </div>
+                <div>
+                    <dt>Reported</dt>
+                    <dd>${esc(formatTime(r.createdAt))}</dd>
+                </div>
             </dl>
 
             <div class="card-reason">
@@ -523,27 +710,38 @@
         els.reportList.hidden = visible.length === 0;
         els.emptyState.hidden = visible.length !== 0;
 
-        els.resultCount.textContent = `Showing ${visible.length} of ${total} report${total === 1 ? "" : "s"}`;
+        els.resultCount.textContent =
+            `Showing ${visible.length} of ${total} report${total === 1 ? "" : "s"}`;
 
         if (visible.length === 0) {
-            const filtering = state.search.trim() !== "" || state.filter !== "ALL";
+            const filtering =
+                state.search.trim() !== "" ||
+                state.filter !== "ALL";
+
             if (state.loadError) {
                 els.emptyTitle.textContent = "Reports could not be loaded";
                 els.emptyText.textContent = state.loadError;
                 els.clearFiltersBtn.hidden = true;
+
             } else if (total === 0) {
                 els.emptyTitle.textContent = "No emergency reports yet";
-                els.emptyText.textContent = "When someone submits a relief report, it will appear here ranked by urgency.";
+                els.emptyText.textContent =
+                    "When someone submits a relief report, it will appear here ranked by urgency.";
                 els.clearFiltersBtn.hidden = true;
+
             } else if (filtering) {
                 els.emptyTitle.textContent = "No reports match your search";
-                els.emptyText.textContent = "Check the spelling, or clear the search and status filter to see every report.";
+                els.emptyText.textContent =
+                    "Check the spelling, or clear the search and status filter to see every report.";
                 els.clearFiltersBtn.hidden = false;
             }
         }
 
         if (state.focusId) {
-            const card = els.reportList.querySelector(`[data-card="${CSS.escape(state.focusId)}"]`);
+            const card = els.reportList.querySelector(
+                `[data-card="${CSS.escape(state.focusId)}"]`
+            );
+
             if (card) card.focus({ preventScroll: true });
             state.focusId = "";
         }
@@ -560,55 +758,109 @@
         if (API_ACTIVE) {
             els.modeBadge.classList.add("is-live");
             els.modeBadgeText.textContent = "Live API";
+
             els.modeBanner.classList.add("is-live");
-            els.modeBannerText.innerHTML = "<strong>Connected to your backend.</strong> Reports, urgency values and volunteer actions come from the configured API.";
+            els.modeBannerText.innerHTML =
+                "<strong>Connected to your backend.</strong> Reports, urgency values and volunteer actions come from the configured API.";
+
             els.resetDemoBtn.hidden = true;
             els.asideNote.hidden = true;
+
         } else {
             els.modeBadgeText.textContent = "Sample data";
         }
     }
-
-    /* =================================================================
-       7. ACTIONS (Accept / Decline / Delivered)
+        /* =================================================================
+       7. ACTIONS (Accept / Decline / Reassign / Delivered)
        ================================================================= */
     function readVolunteerId() {
         const value = els.volunteerInput.value.trim();
+
         if (!value) {
-            showToast("Enter your volunteer ID first", "The Accept action needs a volunteer ID (for example V-101).", "critical");
+            showToast(
+                "Enter your volunteer ID first",
+                "The Accept action needs a volunteer ID (for example V-101).",
+                "critical"
+            );
+
             els.volunteerInput.focus();
             return "";
         }
+
         return value;
     }
 
     async function runAction(action, reportId) {
         if (state.busy) return;
-        const report = state.reports.find((r) => r.reportId === reportId);
+
+        const report = state.reports.find(
+            (r) => r.reportId === reportId
+        );
+
         if (!report || !canAct(action, report.status)) return;
 
         let volunteerId = "";
+
         if (action === "accept") {
             volunteerId = readVolunteerId();
             if (!volunteerId) return;
         }
 
         state.busy = true;
+
         try {
-            const updated = await ReportService.transition(report, action, volunteerId);
-            state.reports = state.reports.map((r) => (r.reportId === reportId ? updated : r));
+            const updated = await ReportService.transition(
+                report,
+                action,
+                volunteerId
+            );
+
+            state.reports = state.reports.map(
+                (r) => r.reportId === reportId ? updated : r
+            );
+
             state.focusId = reportId;
             render();
 
-            const simulated = API_ACTIVE ? "" : "Local simulation, not saved to a backend.";
+            const simulated = API_ACTIVE
+                ? ""
+                : "Local simulation, not saved to a backend.";
+
             const messages = {
-                accept: [`${reportId} accepted`, `Assigned to ${volunteerId}. ${simulated}`, "teal"],
-                decline: [`${reportId} declined`, `Marked as reassigned. ${simulated}`, "high"],
-                deliver: [`${reportId} resolved`, `Relief marked as delivered. ${simulated}`, "teal"]
+                accept: [
+                    `${reportId} accepted`,
+                    `Assigned to ${volunteerId}. ${simulated}`,
+                    "teal"
+                ],
+
+                decline: [
+                    `${reportId} declined`,
+                    `Volunteer declined; the request is open again. ${simulated}`,
+                    "high"
+                ],
+
+                reassign: [
+                    `${reportId} reassigned`,
+                    `The request has been marked for reassignment. ${simulated}`,
+                    "high"
+                ],
+
+                deliver: [
+                    `${reportId} resolved`,
+                    `Relief marked as delivered. ${simulated}`,
+                    "teal"
+                ]
             };
+
             showToast(...messages[action]);
+
         } catch (error) {
-            showToast("Action failed", error.message || "Please try again.", "critical");
+            showToast(
+                "Action failed",
+                error.message || "Please try again.",
+                "critical"
+            );
+
         } finally {
             state.busy = false;
         }
@@ -624,6 +876,7 @@
         hasVulnerable: $("#hasVulnerableInput"),
         count: $("#descriptionCount")
     };
+
     const errorEl = {
         location: $("#locationError"),
         peopleCount: $("#peopleCountError"),
@@ -632,89 +885,176 @@
 
     function validateForm() {
         const errors = {};
+
         const location = field.location.value.trim();
         const peopleRaw = field.peopleCount.value.trim();
         const people = Number(peopleRaw);
         const description = field.description.value.trim();
 
-        if (!location) errors.location = "Enter where the people are, such as a street, landmark or colony name.";
-        else if (location.length < 3) errors.location = "The location needs at least 3 characters.";
+        if (!location) {
+            errors.location =
+                "Enter where the people are, such as a street, landmark or colony name.";
 
-        if (!peopleRaw) errors.peopleCount = "Enter how many people need help.";
-        else if (!Number.isInteger(people) || people < 1) errors.peopleCount = "Enter a whole number of 1 or more.";
-        else if (people > 10000) errors.peopleCount = "Enter a number of 10,000 or fewer.";
+        } else if (location.length < 3) {
+            errors.location =
+                "The location needs at least 3 characters.";
+        }
 
-        if (!description) errors.description = "Describe who is affected and what they need.";
-        else if (description.length < 10) errors.description = "Add a little more detail (at least 10 characters).";
+        if (!peopleRaw) {
+            errors.peopleCount =
+                "Enter how many people need help.";
 
-        return { errors, values: { location, peopleCount: people, description, hasVulnerable: field.hasVulnerable.checked } };
+        } else if (!Number.isInteger(people) || people < 1) {
+            errors.peopleCount =
+                "Enter a whole number of 1 or more.";
+
+        } else if (people > 10000) {
+            errors.peopleCount =
+                "Enter a number of 10,000 or fewer.";
+        }
+
+        if (!description) {
+            errors.description =
+                "Describe who is affected and what they need.";
+
+        } else if (description.length < 10) {
+            errors.description =
+                "Add a little more detail (at least 10 characters).";
+        }
+
+        return {
+            errors,
+            values: {
+                location,
+                peopleCount: people,
+                description,
+                hasVulnerable: field.hasVulnerable.checked
+            }
+        };
     }
 
     function showFieldErrors(errors) {
         Object.keys(errorEl).forEach((name) => {
             const message = errors[name];
+
             errorEl[name].textContent = message || "";
             errorEl[name].hidden = !message;
-            field[name].setAttribute("aria-invalid", message ? "true" : "false");
+
+            field[name].setAttribute(
+                "aria-invalid",
+                message ? "true" : "false"
+            );
         });
     }
 
     function setFormStatus(message, kind = "") {
         els.formStatus.textContent = message;
-        els.formStatus.className = "form-status" + (kind ? ` is-${kind}` : "");
+
+        els.formStatus.className =
+            "form-status" + (kind ? ` is-${kind}` : "");
     }
 
     async function handleSubmit(event) {
         event.preventDefault();
+
         if (state.busy) return;
 
         const { errors, values } = validateForm();
+
         showFieldErrors(errors);
 
         const firstInvalid = Object.keys(errors)[0];
+
         if (firstInvalid) {
-            setFormStatus("Please fix the highlighted fields and submit again.", "error");
+            setFormStatus(
+                "Please fix the highlighted fields and submit again.",
+                "error"
+            );
+
             field[firstInvalid].focus();
             return;
         }
 
         state.busy = true;
         els.submitBtn.disabled = true;
+
         setFormStatus("Submitting report...");
 
         try {
             const created = await ReportService.create(values);
-            state.reports = [created, ...state.reports.filter((r) => r.reportId !== created.reportId)];
-            if (!API_ACTIVE) localIds.add(created.reportId);
 
-            // Make sure the new report is visible on the board.
+            state.reports = [
+                created,
+                ...state.reports.filter(
+                    (r) => r.reportId !== created.reportId
+                )
+            ];
+
+            if (!API_ACTIVE) {
+                localIds.add(created.reportId);
+            }
+
             state.search = "";
             state.filter = "ALL";
+
             els.searchInput.value = "";
             els.filterSelect.value = "ALL";
+
             state.newId = created.reportId;
             state.focusId = created.reportId;
 
             els.form.reset();
             field.count.textContent = "0";
+
             showFieldErrors({});
-            setFormStatus(`Report ${created.reportId} submitted.`, "ok");
+
+            setFormStatus(
+                `Report ${created.reportId} submitted.`,
+                "ok"
+            );
+
             render();
 
             showToast(
                 `Report ${created.reportId} added to the board`,
-                API_ACTIVE ? "Urgency was assigned by the backend." : "Shown as awaiting score. Local simulation, not saved to a backend.",
+                API_ACTIVE
+                    ? "Urgency was assigned by the backend."
+                    : "Shown as awaiting score. Local simulation, not saved to a backend.",
                 "teal"
             );
 
             requestAnimationFrame(() => {
-                const card = els.reportList.querySelector(`[data-card="${CSS.escape(created.reportId)}"]`);
-                if (card) card.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+                const card = els.reportList.querySelector(
+                    `[data-card="${CSS.escape(created.reportId)}"]`
+                );
+
+                if (card) {
+                    card.scrollIntoView({
+                        behavior: prefersReducedMotion()
+                            ? "auto"
+                            : "smooth",
+                        block: "center"
+                    });
+                }
             });
-            setTimeout(() => { state.newId = ""; }, 2600);
+
+            setTimeout(() => {
+                state.newId = "";
+            }, 2600);
+
         } catch (error) {
-            setFormStatus("The report could not be submitted. " + (error.message || ""), "error");
-            showToast("Report not submitted", error.message || "Please try again.", "critical");
+            setFormStatus(
+                "The report could not be submitted. " +
+                (error.message || ""),
+                "error"
+            );
+
+            showToast(
+                "Report not submitted",
+                error.message || "Please try again.",
+                "critical"
+            );
+
         } finally {
             state.busy = false;
             els.submitBtn.disabled = false;
@@ -727,35 +1067,54 @@
     function clearFilters() {
         state.search = "";
         state.filter = "ALL";
+
         els.searchInput.value = "";
         els.filterSelect.value = "ALL";
+
         renderBoard();
         els.searchInput.focus();
     }
 
     async function loadReports() {
         state.loadError = "";
+
         try {
             state.reports = await ReportService.list();
+
         } catch (error) {
             state.reports = [];
-            state.loadError = (error.message || "The server could not be reached.") + " Check API_BASE_URL and ENDPOINTS in the configuration section of script.js.";
-            showToast("Could not load reports", error.message || "The server could not be reached.", "critical");
+
+            state.loadError =
+                (error.message || "The server could not be reached.") +
+                " Check API_BASE_URL and ENDPOINTS in the configuration section of script.js.";
+
+            showToast(
+                "Could not load reports",
+                error.message || "The server could not be reached.",
+                "critical"
+            );
         }
+
         localIds.clear();
         render();
     }
-
-    /* =================================================================
+        /* =================================================================
        10. UI HELPERS
        ================================================================= */
     function showToast(title, message = "", tone = "ice") {
         const toast = document.createElement("div");
+
         toast.className = `toast tone-${tone}`;
         toast.setAttribute("role", "status");
-        toast.innerHTML = `<strong>${esc(title)}</strong>${message ? `<small>${esc(message)}</small>` : ""}`;
 
-        while (els.toastRegion.children.length >= 3) els.toastRegion.firstElementChild.remove();
+        toast.innerHTML =
+            `<strong>${esc(title)}</strong>` +
+            (message ? `<small>${esc(message)}</small>` : "");
+
+        while (els.toastRegion.children.length >= 3) {
+            els.toastRegion.firstElementChild.remove();
+        }
+
         els.toastRegion.appendChild(toast);
 
         setTimeout(() => {
@@ -771,42 +1130,82 @@
 
         const setOpen = (open) => {
             header.classList.toggle("is-open", open);
+
             toggle.setAttribute("aria-expanded", String(open));
-            toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+
+            toggle.setAttribute(
+                "aria-label",
+                open ? "Close menu" : "Open menu"
+            );
         };
 
-        toggle.addEventListener("click", () => setOpen(!header.classList.contains("is-open")));
-        links.forEach((link) => link.addEventListener("click", () => setOpen(false)));
-        document.addEventListener("keydown", (e) => { if (e.key === "Escape") setOpen(false); });
+        toggle.addEventListener("click", () => {
+            setOpen(!header.classList.contains("is-open"));
+        });
+
+        links.forEach((link) => {
+            link.addEventListener("click", () => setOpen(false));
+        });
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") setOpen(false);
+        });
 
         if (!("IntersectionObserver" in window)) return;
+
         const sections = links
-            .map((link) => document.getElementById(link.getAttribute("href").slice(1)))
+            .map((link) =>
+                document.getElementById(
+                    link.getAttribute("href").slice(1)
+                )
+            )
             .filter(Boolean);
 
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
-                links.forEach((link) => link.classList.toggle("is-active", link.getAttribute("href") === `#${entry.target.id}`));
-            });
-        }, { rootMargin: "-45% 0px -50% 0px" });
+        const observer = new IntersectionObserver(
+            (entries) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+
+                    links.forEach((link) => {
+                        link.classList.toggle(
+                            "is-active",
+                            link.getAttribute("href") ===
+                                `#${entry.target.id}`
+                        );
+                    });
+                });
+            },
+            { rootMargin: "-45% 0px -50% 0px" }
+        );
 
         sections.forEach((section) => observer.observe(section));
     }
 
     function initReveal() {
         const items = $$(".reveal");
+
         if (!("IntersectionObserver" in window)) {
-            items.forEach((el) => el.classList.add("is-visible"));
+            items.forEach((el) =>
+                el.classList.add("is-visible")
+            );
             return;
         }
-        const observer = new IntersectionObserver((entries, obs) => {
-            entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
-                entry.target.classList.add("is-visible");
-                obs.unobserve(entry.target);
-            });
-        }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+
+        const observer = new IntersectionObserver(
+            (entries, obs) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+
+                    entry.target.classList.add("is-visible");
+                    obs.unobserve(entry.target);
+                });
+            },
+            {
+                threshold: 0.12,
+                rootMargin: "0px 0px -40px 0px"
+            }
+        );
+
         items.forEach((el) => observer.observe(el));
     }
 
@@ -816,32 +1215,38 @@
     function initStars() {
         const container = $("#stars");
         const fragment = document.createDocumentFragment();
+
         const count = window.innerWidth < 700 ? 55 : 110;
 
         for (let i = 0; i < count; i++) {
             const star = document.createElement("i");
-            const size = Math.random() < 0.85 ? 1 + Math.random() * 1.2 : 2 + Math.random() * 1.2;
+
+            const size = Math.random() < 0.85
+                ? 1 + Math.random() * 1.2
+                : 2 + Math.random() * 1.2;
+
             star.style.cssText =
                 `left:${(Math.random() * 100).toFixed(2)}%;` +
                 `top:${(Math.random() * 100).toFixed(2)}%;` +
                 `width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
                 `--d:${(3 + Math.random() * 5).toFixed(1)}s;` +
                 `--delay:${(-Math.random() * 8).toFixed(1)}s;`;
+
             fragment.appendChild(star);
         }
+
         container.appendChild(fragment);
     }
 
-    /**
-     * Snowfall on a fixed full-screen canvas (so it keeps falling while you scroll).
-     * A wind value that always blows left to right (with slow gusts) pushes the
-     * flakes sideways; nearer (bigger) flakes are pushed harder than distant ones.
-     */
     const Snowfall = (() => {
         const canvas = $("#snowCanvas");
         const ctx = canvas.getContext("2d");
         const sprite = createSprite();
-        let width = 0, height = 0, dpr = 1;
+
+        let width = 0;
+        let height = 0;
+        let dpr = 1;
+
         let flakes = [];
         let frameId = 0;
         let lastTime = 0;
@@ -849,95 +1254,189 @@
 
         function createSprite() {
             const size = 64;
+
             const buffer = document.createElement("canvas");
             buffer.width = buffer.height = size;
+
             const c = buffer.getContext("2d");
-            const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-            gradient.addColorStop(0, "rgba(255,255,255,1)");
-            gradient.addColorStop(0.35, "rgba(234,245,252,.85)");
-            gradient.addColorStop(1, "rgba(234,245,252,0)");
+
+            const gradient = c.createRadialGradient(
+                size / 2,
+                size / 2,
+                0,
+                size / 2,
+                size / 2,
+                size / 2
+            );
+
+            gradient.addColorStop(
+                0,
+                "rgba(255,255,255,1)"
+            );
+
+            gradient.addColorStop(
+                0.35,
+                "rgba(234,245,252,.85)"
+            );
+
+            gradient.addColorStop(
+                1,
+                "rgba(234,245,252,0)"
+            );
+
             c.fillStyle = gradient;
             c.beginPath();
-            c.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+
+            c.arc(
+                size / 2,
+                size / 2,
+                size / 2,
+                0,
+                Math.PI * 2
+            );
+
             c.fill();
+
             return buffer;
         }
 
         function makeFlake(initial) {
-            const depth = Math.random();              // 0 = far away, 1 = close
+            const depth = Math.random();
+
             return {
                 x: Math.random() * (width + 200) - 100,
-                y: initial ? Math.random() * height : -20 - Math.random() * 60,
+
+                y: initial
+                    ? Math.random() * height
+                    : -20 - Math.random() * 60,
+
                 depth,
-                size: 3 + depth * depth * 13,         // drawn diameter in px
-                fall: 24 + depth * 72,                // px per second
+
+                size: 3 + depth * depth * 13,
+
+                fall: 24 + depth * 72,
+
                 sway: Math.random() * Math.PI * 2,
+
                 swaySpeed: 0.5 + Math.random() * 1.1,
+
                 swayAmp: 6 + Math.random() * 20,
+
                 alpha: 0.28 + depth * 0.62
             };
         }
 
         function targetCount() {
-            return Math.round(clamp((width * height) / 9500, 70, 230));
+            return Math.round(
+                clamp((width * height) / 9500, 70, 230)
+            );
         }
 
         function resize() {
-            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            dpr = Math.min(
+                window.devicePixelRatio || 1,
+                2
+            );
+
             width = window.innerWidth;
             height = window.innerHeight;
+
             canvas.width = Math.round(width * dpr);
             canvas.height = Math.round(height * dpr);
+
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
             const wanted = targetCount();
-            while (flakes.length < wanted) flakes.push(makeFlake(true));
-            if (flakes.length > wanted) flakes.length = wanted;
+
+            while (flakes.length < wanted) {
+                flakes.push(makeFlake(true));
+            }
+
+            if (flakes.length > wanted) {
+                flakes.length = wanted;
+            }
+
             if (!running) draw();
         }
 
-        // Wind in px/second, always positive (left to right), with slow gusts.
         function windAt(t) {
             const base = 34;
-            const swell = 18 * Math.sin(t / 4300) + 10 * Math.sin(t / 1700 + 1.3);
-            const gust = Math.pow(Math.max(0, Math.sin(t / 9000)), 3) * 85;
+
+            const swell =
+                18 * Math.sin(t / 4300) +
+                10 * Math.sin(t / 1700 + 1.3);
+
+            const gust =
+                Math.pow(
+                    Math.max(0, Math.sin(t / 9000)),
+                    3
+                ) * 85;
+
             return Math.max(8, base + swell + gust);
         }
 
         function update(dt, t) {
             const wind = windAt(t);
+
             for (const f of flakes) {
                 f.sway += f.swaySpeed * dt;
                 f.y += f.fall * dt;
-                f.x += (wind * (0.35 + f.depth * 0.95) + Math.cos(f.sway) * f.swayAmp * 0.4) * dt;
 
-                if (f.y > height + 20) Object.assign(f, makeFlake(false));
-                if (f.x > width + 40) f.x = -40;
-                else if (f.x < -60) f.x = width + 40;
+                f.x += (
+                    wind * (0.35 + f.depth * 0.95) +
+                    Math.cos(f.sway) * f.swayAmp * 0.4
+                ) * dt;
+
+                if (f.y > height + 20) {
+                    Object.assign(f, makeFlake(false));
+                }
+
+                if (f.x > width + 40) {
+                    f.x = -40;
+                } else if (f.x < -60) {
+                    f.x = width + 40;
+                }
             }
         }
 
         function draw() {
             ctx.clearRect(0, 0, width, height);
+
             for (const f of flakes) {
                 ctx.globalAlpha = f.alpha;
-                ctx.drawImage(sprite, f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
+
+                ctx.drawImage(
+                    sprite,
+                    f.x - f.size / 2,
+                    f.y - f.size / 2,
+                    f.size,
+                    f.size
+                );
             }
+
             ctx.globalAlpha = 1;
         }
 
         function loop(now) {
-            const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+            const dt = Math.min(
+                0.05,
+                (now - lastTime) / 1000 || 0.016
+            );
+
             lastTime = now;
+
             update(dt, now);
             draw();
+
             frameId = requestAnimationFrame(loop);
         }
 
         function start() {
             if (running || prefersReducedMotion()) return;
+
             running = true;
             lastTime = performance.now();
+
             frameId = requestAnimationFrame(loop);
         }
 
@@ -948,15 +1447,42 @@
 
         function init() {
             resize();
-            window.addEventListener("resize", debounce(resize, 200));
 
-            document.addEventListener("visibilitychange", () => {
-                if (document.hidden) stop(); else start();
-            });
+            window.addEventListener(
+                "resize",
+                debounce(resize, 200)
+            );
 
-            const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-            const onMotionChange = () => { if (motionQuery.matches) { stop(); draw(); } else start(); };
-            if (motionQuery.addEventListener) motionQuery.addEventListener("change", onMotionChange);
+            document.addEventListener(
+                "visibilitychange",
+                () => {
+                    if (document.hidden) {
+                        stop();
+                    } else {
+                        start();
+                    }
+                }
+            );
+
+            const motionQuery = window.matchMedia(
+                "(prefers-reduced-motion: reduce)"
+            );
+
+            const onMotionChange = () => {
+                if (motionQuery.matches) {
+                    stop();
+                    draw();
+                } else {
+                    start();
+                }
+            };
+
+            if (motionQuery.addEventListener) {
+                motionQuery.addEventListener(
+                    "change",
+                    onMotionChange
+                );
+            }
 
             start();
         }
@@ -968,46 +1494,86 @@
        12. INIT
        ================================================================= */
     function bindEvents() {
-        // Board: one delegated listener for all card buttons
         els.reportList.addEventListener("click", (event) => {
-            const button = event.target.closest("button[data-action]");
+            const button = event.target.closest(
+                "button[data-action]"
+            );
+
             if (!button || button.disabled) return;
-            runAction(button.dataset.action, button.dataset.id);
+
+            runAction(
+                button.dataset.action,
+                button.dataset.id
+            );
         });
 
-        els.searchInput.addEventListener("input", debounce((event) => {
-            state.search = event.target.value;
-            renderBoard();
-        }, 120));
+        els.searchInput.addEventListener(
+            "input",
+            debounce((event) => {
+                state.search = event.target.value;
+                renderBoard();
+            }, 120)
+        );
 
         els.filterSelect.addEventListener("change", (event) => {
             state.filter = event.target.value;
             renderBoard();
         });
 
-        els.clearFiltersBtn.addEventListener("click", clearFilters);
+        els.clearFiltersBtn.addEventListener(
+            "click",
+            clearFilters
+        );
 
-        els.resetDemoBtn.addEventListener("click", async () => {
-            state.newId = "";
-            await loadReports();
-            showToast("Sample data restored", "All demo changes were cleared.", "ice");
+        els.resetDemoBtn.addEventListener(
+            "click",
+            async () => {
+                state.newId = "";
+
+                await loadReports();
+
+                showToast(
+                    "Sample data restored",
+                    "All demo changes were cleared.",
+                    "ice"
+                );
+            }
+        );
+
+        els.form.addEventListener(
+            "submit",
+            handleSubmit
+        );
+
+        field.description.addEventListener("input", () => {
+            field.count.textContent = String(
+                field.description.value.length
+            );
         });
 
-        // Form
-        els.form.addEventListener("submit", handleSubmit);
-        field.description.addEventListener("input", () => { field.count.textContent = String(field.description.value.length); });
-        ["location", "peopleCount", "description"].forEach((name) => {
-            field[name].addEventListener("input", () => {
-                if (field[name].getAttribute("aria-invalid") === "true") {
-                    errorEl[name].hidden = true;
-                    field[name].setAttribute("aria-invalid", "false");
-                }
-            });
-        });
+        ["location", "peopleCount", "description"].forEach(
+            (name) => {
+                field[name].addEventListener("input", () => {
+                    if (
+                        field[name].getAttribute("aria-invalid") ===
+                        "true"
+                    ) {
+                        errorEl[name].hidden = true;
+
+                        field[name].setAttribute(
+                            "aria-invalid",
+                            "false"
+                        );
+                    }
+                });
+            }
+        );
     }
 
     function init() {
-        els.volunteerInput.value = CONFIG.DEFAULT_VOLUNTEER_ID;
+        els.volunteerInput.value =
+            CONFIG.DEFAULT_VOLUNTEER_ID;
+
         renderModeUI();
         initStars();
         Snowfall.init();
@@ -1018,8 +1584,12 @@
     }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", init);
+        document.addEventListener(
+            "DOMContentLoaded",
+            init
+        );
     } else {
         init();
     }
+
 })();
