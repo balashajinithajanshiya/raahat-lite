@@ -22,7 +22,7 @@ Resources:
         Properties:
             Handler: app.lambda_handler
             CodeUri: hello_world
-            Description: Raahat-Lite reports and priority list
+            Description: Raahat-Lite reports, priority list and volunteer actions
             Architectures:
                 - x86_64
             Events:
@@ -36,6 +36,26 @@ Resources:
                     Properties:
                         Path: /incidents
                         Method: GET
+                AcceptIncident:
+                    Type: Api
+                    Properties:
+                        Path: /incidents/{reportId}/accept
+                        Method: POST
+                DeclineIncident:
+                    Type: Api
+                    Properties:
+                        Path: /incidents/{reportId}/decline
+                        Method: POST
+                ReassignIncident:
+                    Type: Api
+                    Properties:
+                        Path: /incidents/{reportId}/reassign
+                        Method: POST
+                DeliverIncident:
+                    Type: Api
+                    Properties:
+                        Path: /incidents/{reportId}/deliver
+                        Method: POST
             Environment:
                 Variables:
                     POWERTOOLS_SERVICE_NAME: RaahatLite
