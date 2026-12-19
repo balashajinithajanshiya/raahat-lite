@@ -563,6 +563,76 @@
             .join("");
     }
 
+    function renderImpactSummary() {
+        if (!els.reportList || !els.reportList.parentElement) return;
+
+        let panel = document.getElementById("impactSummaryBar");
+        if (!panel) {
+            panel = document.createElement("div");
+            panel.id = "impactSummaryBar";
+            panel.style.cssText =
+                "display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));" +
+                "gap:12px;margin:0 0 18px 0;padding:14px 16px;border-radius:14px;" +
+                "background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);" +
+                "backdrop-filter:blur(8px);font-size:0.9rem;align-items:center;";
+            els.reportList.parentElement.insertBefore(panel, els.reportList);
+        }
+
+        const list = state.reports;
+        const peopleTotal = list.reduce((sum, r) => sum + (Number(r.peopleCount) || 0), 0);
+        const peopleResolved = list
+            .filter((r) => r.status === "RESOLVED")
+            .reduce((sum, r) => sum + (Number(r.peopleCount) || 0), 0);
+        const criticalResolved = list.filter(
+            (r) => urgencyKey(r.urgency) === "CRITICAL" && r.status === "RESOLVED"
+        ).length;
+        const activeVolunteers = new Set(
+            list.filter((r) => r.status === "ASSIGNED" && r.volunteerId).map((r) => r.volunteerId)
+        ).size;
+        const pendingCount = list.filter((r) => r.status !== "RESOLVED").length;
+
+        const estBlankets = list
+            .filter((r) => r.status !== "RESOLVED")
+            .reduce((sum, r) => sum + (Number(r.peopleCount) || 0), 0);
+
+        const hotspots = {};
+        list.filter((r) => r.status !== "RESOLVED").forEach((r) => {
+            const area = (r.location || "Unknown").split(",")[0].trim();
+            hotspots[area] = (hotspots[area] || 0) + (Number(r.peopleCount) || 0);
+        });
+        const topHotspot = Object.entries(hotspots).sort((a, b) => b[1] - a[1])[0];
+
+        panel.innerHTML =
+            `<div><small style="opacity:.7;display:block;">People assisted</small><strong style="font-size:1.2rem;color:#5eead4;">${peopleResolved} / ${peopleTotal}</strong></div>` +
+            `<div><small style="opacity:.7;display:block;">Critical resolved</small><strong style="font-size:1.2rem;color:#ffd166;">${criticalResolved}</strong></div>` +
+            `<div><small style="opacity:.7;display:block;">Active volunteers</small><strong style="font-size:1.2rem;">${activeVolunteers}</strong></div>` +
+            `<div><small style="opacity:.7;display:block;">Est. blankets needed</small><strong style="font-size:1.2rem;color:#93c5fd;">~${estBlankets}</strong><span style="font-size:0.72rem;opacity:.65;display:block;">estimate (1/person)</span></div>` +
+            (topHotspot
+                ? `<div><small style="opacity:.7;display:block;">Pre-position estimate</small><strong style="font-size:0.95rem;color:#fda4af;">${esc(topHotspot[0])} (${topHotspot[1]} people)</strong><span style="font-size:0.72rem;opacity:.65;display:block;">based on active reports</span></div>`
+                : "") +
+            `<div style="text-align:right;"><button type="button" id="copyHandoffBtn" class="act act-accept" style="width:100%;">Copy shift handoff</button></div>`;
+
+        const handoffBtn = document.getElementById("copyHandoffBtn");
+        if (handoffBtn) {
+            handoffBtn.addEventListener("click", async () => {
+                const summary = [
+                    `Raahat-Lite Shift Handoff (${new Date().toLocaleString("en-IN")})`,
+                    `Total reports: ${list.length} | Pending: ${pendingCount} | Critical resolved: ${criticalResolved}`,
+                    `People assisted: ${peopleResolved}/${peopleTotal} | Active volunteers: ${activeVolunteers}`,
+                    `Estimated blankets needed: ~${estBlankets} (estimate, 1/person)`,
+                    topHotspot ? `Top pre-position area (estimate): ${topHotspot[0]} (${topHotspot[1]} people)` : ""
+                ].filter(Boolean).join("\n");
+
+                try {
+                    await navigator.clipboard.writeText(summary);
+                    showToast("Shift handoff copied", "Paste directly into WhatsApp or notes for the next shift.", "teal");
+                } catch {
+                    showToast("Copy unavailable", "Select and copy the summary manually from your browser.", "high");
+                }
+            });
+        }
+    }
+
     function compareReports(a, b) {
         const resolvedDiff =
             (a.status === "RESOLVED") -
@@ -824,6 +894,7 @@
         renderHeroIndicator();
         renderCaseload();
         renderBoard();
+        renderImpactSummary();
     }
 
     function renderModeUI() {
