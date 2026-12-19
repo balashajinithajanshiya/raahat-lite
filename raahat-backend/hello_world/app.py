@@ -1,34 +1,150 @@
-from aws_lambda_powertools.event_handler import APIGatewayRestResolver
-from aws_lambda_powertools.utilities.typing import LambdaContext
-from aws_lambda_powertools.logging import correlation_paths
+import json
+import os
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import boto3
 from aws_lambda_powertools import Logger
-from aws_lambda_powertools import Tracer
-from aws_lambda_powertools import Metrics
-from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.event_handler import APIGatewayRestResolver, CORSConfig, Response
+from aws_lambda_powertools.utilities.typing import LambdaContext
 
-app = APIGatewayRestResolver()
-tracer = Tracer()
 logger = Logger()
-metrics = Metrics(namespace="Powertools")
+app = APIGatewayRestResolver(cors=CORSConfig(allow_origin="*", allow_headers=["Content-Type"]))
 
-@app.get("/hello")
-@tracer.capture_method
-def hello():
-    # adding custom metrics
-    # See: https://awslabs.github.io/aws-lambda-powertools-python/latest/core/metrics/
-    metrics.add_metric(name="HelloWorldInvocations", unit=MetricUnit.Count, value=1)
+IST = timezone(timedelta(hours=5, minutes=30))
+TABLE_NAME = os.environ.get("TABLE_NAME", "Incidents")
+ENDPOINT = os.environ.get("DYNAMODB_ENDPOINT", "http://host.docker.internal:8000")
 
-    # structured log
-    # See: https://awslabs.github.io/aws-lambda-powertools-python/latest/core/logger/
-    logger.info("Hello world API - HTTP 200")
-    return {"message": "hello world"}
+# ---- Scoring rules (match README) ----
+BASE = 20
+PER_PERSON = 6
+PEOPLE_CAP = 25
+VULNERABLE = 35   # child, elderly or ill
+NO_BLANKETS = 20
+SEVERE_COLD = 10  # wet, shivering, freezing
+MAX_SCORE = 100
 
-# Enrich logging with contextual information from Lambda
-@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_REST)
-# Adding tracer
-# See: https://awslabs.github.io/aws-lambda-powertools-python/latest/core/tracer/
-@tracer.capture_lambda_handler
-# ensures metrics are flushed upon request completion/failure and capturing ColdStart metric
-@metrics.log_metrics(capture_cold_start_metric=True)
+VULNERABLE_RE = re.compile(
+    r"\b(child|children|kid|kids|baby|babies|infant|elderly|old man|old woman|senior|"
+    r"grandmother|grandfather|grandma|grandpa|ill|sick)\b", re.I)
+NO_BLANKETS_RE = re.compile(r"\b(no|zero|without|lack of)\s+(any\s+)?(blankets?|shelter|warm clothes)\b", re.I)
+SEVERE_COLD_RE = re.compile(r"\b(wet|soaked|shivering|freezing|hypothermi\w*)\b", re.I)
+
+
+def get_table():
+    kwargs = {"region_name": "us-east-1"}
+    if ENDPOINT:
+        kwargs.update(endpoint_url=ENDPOINT,
+                      aws_access_key_id="local", aws_secret_access_key="local")  # dummy values, local only
+    return boto3.resource("dynamodb", **kwargs).Table(TABLE_NAME)
+
+
+def now_ist():
+    return datetime.now(IST).isoformat(timespec="seconds")
+
+
+def parse_report(text):
+    m = re.search(r"(\d+)\s*(?:people|persons|members|pax|of us)", text, re.I) or re.search(r"(\d+)", text)
+    loc = re.search(r"(?:at|in|near)\s+([A-Za-z][A-Za-z ]*?)(?:[,.]|\s+(?:with|there|and|we|no)\b|$)", text, re.I)
+    return {
+        "location": loc.group(1).strip() if loc else "",
+        "peopleCount": int(m.group(1)) if m else 0,
+        "hasVulnerable": bool(VULNERABLE_RE.search(text)),
+        "noBlankets": bool(NO_BLANKETS_RE.search(text)),
+        "severeCold": bool(SEVERE_COLD_RE.search(text)),
+    }
+
+
+def level(score):
+    if score >= 80:
+        return "CRITICAL"
+    if score >= 55:
+        return "HIGH"
+    if score >= 35:
+        return "MEDIUM"
+    return "LOW"
+
+
+def score_report(people, vulnerable, no_blankets, severe_cold):
+    score = BASE + min(people * PER_PERSON, PEOPLE_CAP)
+    parts = [f"{people} people"]
+    if vulnerable:
+        score += VULNERABLE
+        parts.append("child, elderly or ill person present")
+    if no_blankets:
+        score += NO_BLANKETS
+        parts.append("no blankets")
+    if severe_cold:
+        score += SEVERE_COLD
+        parts.append("severe cold exposure")
+    score = min(score, MAX_SCORE)
+    return score, level(score), ", ".join(parts)
+
+
+def plain(obj):
+    """Convert DynamoDB Decimals so json can handle them."""
+    if isinstance(obj, Decimal):
+        return int(obj) if obj == obj.to_integral_value() else float(obj)
+    if isinstance(obj, dict):
+        return {k: plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [plain(v) for v in obj]
+    return obj
+
+
+def error(status, message):
+    return Response(status_code=status, content_type="application/json",
+                    body=json.dumps({"error": message}))
+
+
+@app.post("/reports")
+def post_report():
+    body = app.current_event.json_body or {}
+    text = " ".join(str(body.get(k) or "") for k in ("text", "report", "notes")).strip()
+    parsed = parse_report(text) if text else {}
+
+    location = body.get("location") or parsed.get("location") or ""
+    if not location and not text:
+        return error(400, "Please enter a location or report text")
+    location = location or "Unknown"
+
+    try:
+        people = int(body.get("peopleCount") or parsed.get("peopleCount") or 1)
+    except (TypeError, ValueError):
+        return error(400, "peopleCount must be a number")
+    people = max(people, 1)
+
+    vulnerable = bool(body.get("hasVulnerable")) or parsed.get("hasVulnerable", False)
+    no_blankets = bool(body.get("noBlankets")) or parsed.get("noBlankets", False)
+    severe_cold = bool(body.get("severeCold")) or parsed.get("severeCold", False)
+
+    score, urgency, reason = score_report(people, vulnerable, no_blankets, severe_cold)
+    item = {
+        "reportId": str(uuid.uuid4()),
+        "location": location,
+        "peopleCount": people,
+        "hasVulnerable": vulnerable,
+        "urgency": urgency,
+        "urgencyScore": score,
+        "reason": reason,
+        "status": "OPEN",
+        "volunteerId": "",
+        "createdAt": now_ist(),
+    }
+    get_table().put_item(Item=item)
+    logger.info("Saved report", reportId=item["reportId"])
+    return Response(status_code=201, content_type="application/json", body=json.dumps(item))
+
+
+@app.get("/incidents")
+def get_incidents():
+    items = plain(get_table().scan().get("Items", []))
+    items.sort(key=lambda i: i.get("urgencyScore", 0), reverse=True)
+    return Response(status_code=200, content_type="application/json", body=json.dumps(items))
+
+
+@logger.inject_lambda_context
 def lambda_handler(event: dict, context: LambdaContext) -> dict:
     return app.resolve(event, context)
