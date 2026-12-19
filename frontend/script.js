@@ -610,7 +610,10 @@
             (topHotspot
                 ? `<div><small style="opacity:.7;display:block;">Pre-position estimate</small><strong style="font-size:0.95rem;color:#fda4af;">${esc(topHotspot[0])} (${topHotspot[1]} people)</strong><span style="font-size:0.72rem;opacity:.65;display:block;">based on active reports</span></div>`
                 : "") +
-            `<div style="text-align:right;"><button type="button" id="copyHandoffBtn" class="act act-accept" style="width:100%;">Copy shift handoff</button></div>`;
+            `<div style="display:flex;flex-direction:column;gap:6px;">` +
+            `<button type="button" id="copyHandoffBtn" class="act act-accept" style="width:100%;">Copy shift handoff</button>` +
+            `<button type="button" id="exportCsvBtn" class="act act-decline" style="width:100%;">Export CSV</button>` +
+            `</div>`;
 
         const handoffBtn = document.getElementById("copyHandoffBtn");
         if (handoffBtn) {
@@ -629,6 +632,28 @@
                 } catch {
                     showToast("Copy unavailable", "Select and copy the summary manually from your browser.", "high");
                 }
+            });
+        }
+
+        const exportBtn = document.getElementById("exportCsvBtn");
+        if (exportBtn) {
+            exportBtn.addEventListener("click", () => {
+                const csvEsc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                const header = ["reportId", "location", "urgency", "urgencyScore", "status", "peopleCount", "hasVulnerable", "volunteerId", "createdAt", "reason"];
+                const rows = list.map((r) => header.map((k) => csvEsc(r[k])).join(","));
+                const csv = [header.join(","), ...rows].join("\n");
+
+                const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "raahat-lite-incidents.csv";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+
+                showToast("CSV exported", "Saved as raahat-lite-incidents.csv.", "teal");
             });
         }
     }
