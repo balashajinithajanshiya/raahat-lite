@@ -1,0 +1,123 @@
+
+[
+  {
+    "reportId": "R001",
+    "location": "Green Valley",
+    "peopleCount": 5,
+    "hasVulnerable": true,
+    "urgency": "CRITICAL",
+    "urgencyScore": 100,
+    "reason": "Five people including a child are without blankets.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:00:00+05:30"
+  },
+  {
+    "reportId": "R002",
+    "location": "Rose Street",
+    "peopleCount": 4,
+    "hasVulnerable": true,
+    "urgency": "CRITICAL",
+    "urgencyScore": 95,
+    "reason": "Elderly people are exposed to severe cold.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:10:00+05:30"
+  },
+  {
+    "reportId": "R003",
+    "location": "Blue Garden",
+    "peopleCount": 6,
+    "hasVulnerable": false,
+    "urgency": "HIGH",
+    "urgencyScore": 80,
+    "reason": "Six people are waiting for emergency shelter.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:20:00+05:30"
+  },
+  {
+    "reportId": "R004",
+    "location": "Sunrise Colony",
+    "peopleCount": 3,
+    "hasVulnerable": true,
+    "urgency": "HIGH",
+    "urgencyScore": 75,
+    "reason": "A child is present in the cold outdoor location.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:30:00+05:30"
+  },
+  {
+    "reportId": "R005",
+    "location": "Silver Park",
+    "peopleCount": 2,
+    "hasVulnerable": false,
+    "urgency": "MEDIUM",
+    "urgencyScore": 55,
+    "reason": "Two people are waiting for blankets.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:40:00+05:30"
+  },
+  {
+    "reportId": "R006",
+    "location": "Hill View",
+    "peopleCount": 1,
+    "hasVulnerable": true,
+    "urgency": "HIGH",
+    "urgencyScore": 70,
+    "reason": "An elderly person needs immediate cold-weather assistance.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T08:50:00+05:30"
+  },
+  {
+    "reportId": "R007",
+    "location": "Maple Street",
+    "peopleCount": 2,
+    "hasVulnerable": false,
+    "urgency": "LOW",
+    "urgencyScore": 25,
+    "reason": "Two people need basic relief assistance.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T09:00:00+05:30"
+  },
+  {
+    "reportId": "R008",
+    "location": "River Side",
+    "peopleCount": 7,
+    "hasVulnerable": true,
+    "urgency": "CRITICAL",
+    "urgencyScore": 110,
+    "reason": "Seven people including a child are exposed to cold.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T09:10:00+05:30"
+  },
+  {
+    "reportId": "R009",
+    "location": "Golden Street",
+    "peopleCount": 3,
+    "hasVulnerable": false,
+    "urgency": "MEDIUM",
+    "urgencyScore": 45,
+    "reason": "Three people are waiting for relief support.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T09:20:00+05:30"
+  },
+  {
+    "reportId": "R010",
+    "location": "Green Park",
+    "peopleCount": 1,
+    "hasVulnerable": false,
+    "urgency": "LOW",
+    "urgencyScore": 15,
+    "reason": "One person needs basic cold-weather assistance.",
+    "status": "OPEN",
+    "volunteerId": "",
+    "createdAt": "2026-12-19T09:30:00+05:30"
+  }
+]
