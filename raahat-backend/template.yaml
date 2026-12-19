@@ -61,7 +61,7 @@ Resources:
                     POWERTOOLS_SERVICE_NAME: RaahatLite
                     LOG_LEVEL: INFO
                     TABLE_NAME: Incidents
-                    DYNAMODB_ENDPOINT: http://host.docker.internal:8000
+                    DYNAMODB_ENDPOINT: http://dynamodb-local:8000
 
 Outputs:
     RaahatApi:
