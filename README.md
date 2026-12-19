@@ -19,7 +19,7 @@
 ## 🌐 Explore Raahat-Lite
 
 <p align="center">
-  🚀 **[LIVE DEMO](https://balashajinithajanshiya.github.io/raahat-lite/)**
+  🚀 [LIVE DEMO](https://balashajinithajanshiya.github.io/raahat-lite/)
 </p>
 
 > **Demo note:** The GitHub Pages version provides a static preview using fictional sample incidents when the local backend is unavailable. The full backend workflow runs locally using AWS SAM Local and DynamoDB Local.
