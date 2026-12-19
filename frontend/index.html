@@ -1,297 +1,604 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Raahat-Lite | Cold-Wave Relief Dispatcher</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: #0f172a; color: #f1f5f9; padding: 16px; }
-    .container { max-width: 960px; margin: 0 auto; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
-    h1 { margin: 0; font-size: 1.5rem; }
-    .safety { background: #1e293b; border-left: 4px solid #ef4444; padding: 10px 14px; border-radius: 6px; font-size: 0.9rem; margin-bottom: 16px; }
-    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
-    .stat { background: #1e293b; padding: 12px; border-radius: 8px; text-align: center; }
-    .stat strong { display: block; font-size: 1.6rem; }
-    .panel { background: #1e293b; padding: 16px; border-radius: 10px; margin-bottom: 16px; }
-    label { display: block; font-size: 0.9rem; margin-bottom: 4px; color: #cbd5e1; }
-    input, textarea, select { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 1rem; margin-bottom: 10px; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    button { padding: 10px 14px; border: none; border-radius: 6px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
-    .btn-primary { background: #3b82f6; color: #fff; }
-    .btn-sample { background: #475569; color: #fff; }
-    .btn-accept { background: #16a34a; color: #fff; }
-    .btn-decline { background: #d97706; color: #fff; }
-    .btn-deliver { background: #2563eb; color: #fff; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-    .filters button { background: #334155; color: #e2e8f0; }
-    .filters button.active { background: #3b82f6; color: #fff; }
-    .card { background: #1e293b; border-radius: 10px; padding: 14px; margin-bottom: 12px; border-left: 6px solid #64748b; }
-    .CRITICAL { border-left-color: #ef4444; }
-    .HIGH { border-left-color: #f97316; }
-    .MEDIUM { border-left-color: #eab308; }
-    .LOW { border-left-color: #22c55e; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 99px; font-size: 0.78rem; font-weight: 700; margin-right: 6px; }
-    .badge.CRITICAL { background: #ef4444; color: #fff; }
-    .badge.HIGH { background: #f97316; color: #fff; }
-    .badge.MEDIUM { background: #eab308; color: #0f172a; }
-    .badge.LOW { background: #22c55e; color: #0f172a; }
-    .reason { background: #0f172a; padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-size: 0.92rem; color: #fde68a; }
-    .meta { font-size: 0.85rem; color: #94a3b8; margin: 6px 0; }
-    .countdown { color: #fb923c; font-weight: 700; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .banner-err { background: #7f1d1d; color: #fecaca; padding: 10px; border-radius: 6px; margin-bottom: 12px; display: none; }
-    .empty { text-align: center; padding: 24px; color: #94a3b8; background: #1e293b; border-radius: 8px; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#071526">
+    <meta name="color-scheme" content="dark">
+    <meta name="description" content="Raahat-Lite helps relief coordinators identify vulnerable people, prioritize cold-wave emergencies and coordinate faster volunteer response.">
+
+    <title>Raahat-Lite | Cold Wave Relief Coordination</title>
+
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23071526'/%3E%3Cpath d='M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3 6.3 17.7' stroke='%238DDCF2' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="style.css">
+
+    <script>document.documentElement.classList.add("js");</script>
 </head>
+
 <body>
-  <div class="container">
-    <header>
-      <div>
-        <h1>Raahat-Lite</h1>
-        <div class="meta">Cold-Wave Relief Triage &amp; Volunteer Dispatcher (Local Demo)</div>
-      </div>
-      <button class="btn-sample" onclick="loadSamples()">Load 10 Sample Reports</button>
+
+    <!-- ICON SPRITE (all icons on the page come from here) -->
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+        <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1"/><path d="m9.5 3.5 2.5 2.5 2.5-2.5M9.5 20.5l2.5-2.5 2.5 2.5M3.5 9.5 6 12l-2.5 2.5M20.5 9.5 18 12l2.5 2.5"/></symbol>
+        <symbol id="i-report" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+        <symbol id="i-user-check" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+        <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></symbol>
+        <symbol id="i-package" viewBox="0 0 24 24"><path d="m16.5 9.4-9-5.2M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/></symbol>
+        <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-wind" viewBox="0 0 24 24"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    </svg>
+
+    <!-- WINTER ATMOSPHERE (fixed, spans the whole page while scrolling) -->
+    <div class="atmosphere" aria-hidden="true">
+        <div class="aurora"></div>
+        <div class="stars" id="stars"></div>
+        <div class="moon"></div>
+        <div class="cloud cloud-a"></div>
+        <div class="cloud cloud-b"></div>
+        <div class="cloud cloud-c"></div>
+        <div class="wind">
+            <span style="--y:14%; --w:340px; --d:11s; --delay:-2s"></span>
+            <span style="--y:27%; --w:220px; --d:15s; --delay:-9s"></span>
+            <span style="--y:39%; --w:420px; --d:13s; --delay:-5s"></span>
+            <span style="--y:52%; --w:260px; --d:17s; --delay:-12s"></span>
+            <span style="--y:64%; --w:380px; --d:12s; --delay:-7s"></span>
+            <span style="--y:77%; --w:300px; --d:16s; --delay:-1s"></span>
+            <span style="--y:88%; --w:240px; --d:14s; --delay:-10s"></span>
+        </div>
+        <div class="fog fog-back"></div>
+        <div class="fog fog-front"></div>
+        <div class="frost-grain"></div>
+    </div>
+    <canvas id="snowCanvas" class="snow-canvas" aria-hidden="true"></canvas>
+
+    <a class="skip-link" href="#overview">Skip to the dashboard</a>
+
+    <!-- NAVIGATION -->
+    <header class="site-header" id="siteHeader">
+        <div class="nav-inner">
+            <a href="#top" class="brand" aria-label="Raahat-Lite home">
+                <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg></span>
+                <span class="brand-name">RAAHAT<span>-LITE</span></span>
+            </a>
+
+            <nav class="primary-nav" id="primaryNav" aria-label="Primary">
+                <a href="#overview">Overview</a>
+                <a href="#report-section">Report</a>
+                <a href="#priority-section">Emergency Board</a>
+                <a href="#workflow">How it works</a>
+                <a href="#problem">The problem</a>
+            </nav>
+
+            <div class="nav-meta">
+                <span class="mode-badge" id="modeBadge"><i></i><span id="modeBadgeText">Sample data</span></span>
+                <span class="event-tag">Winter Hacks 2026</span>
+            </div>
+
+            <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="primaryNav" aria-label="Open menu">
+                <svg class="icon icon-open" aria-hidden="true"><use href="#i-menu"/></svg>
+                <svg class="icon icon-close" aria-hidden="true"><use href="#i-close"/></svg>
+            </button>
+        </div>
     </header>
 
-    <div class="safety">
-      <strong>Safety note:</strong> Coordinates local volunteers using fictional demo data. Does <strong>not</strong> replace emergency services — for immediate danger, call <strong>112</strong>.
-    </div>
+    <main id="top">
 
-    <div class="summary">
-      <div class="stat"><strong id="stat-open">0</strong>Open / Reassigned</div>
-      <div class="stat"><strong id="stat-critical">0</strong>Critical Cases</div>
-      <div class="stat"><strong id="stat-delivered">0</strong>Delivered</div>
-    </div>
+        <!-- HERO -->
+        <section class="hero" aria-labelledby="heroTitle">
+            <div class="container hero-grid">
 
-    <div id="err-banner" class="banner-err"></div>
+                <div class="hero-copy">
+                    <div class="hero-tags">
+                        <p class="hero-label">
+                            <span class="pulse-dot"></span>
+                            Cold-wave emergency response
+                        </p>
+                        <p class="hero-label hero-event">Raahat-Lite &middot; Winter Hacks 2026</p>
+                    </div>
 
-    <div class="panel">
-      <h2 style="margin-top:0; font-size:1.15rem;">Submit a New Report</h2>
-      <form id="report-form">
-        <label for="location">Location / Landmark</label>
-        <input id="location" required placeholder="e.g., North Sector Bus Stand Gate 3" />
-        <div class="row">
-          <div>
-            <label for="peopleCount">People Count</label>
-            <input id="peopleCount" type="number" min="1" value="1" required />
-          </div>
-          <div>
-            <label for="hasVulnerable">Children / Elderly / Vulnerable?</label>
-            <select id="hasVulnerable">
-              <option value="true">Yes (child, elderly, or ill)</option>
-              <option value="false">No</option>
-            </select>
-          </div>
-        </div>
-        <label for="notes">Details (blankets, shelter, weather)</label>
-        <textarea id="notes" rows="2" placeholder="e.g., Two small children, no blankets, freezing wind"></textarea>
-        <button type="submit" class="btn-primary">Submit Report</button>
-      </form>
-    </div>
+                    <h1 id="heroTitle">No One Should Face <span class="h1-accent">the Cold Alone.</span></h1>
 
-    <div class="controls">
-      <div class="filters">
-        <button class="active" onclick="setFilter('ALL', this)">All</button>
-        <button onclick="setFilter('OPEN', this)">Open</button>
-        <button onclick="setFilter('ASSIGNED', this)">Assigned</button>
-        <button onclick="setFilter('RESOLVED', this)">Resolved</button>
-      </div>
-      <div class="meta">Auto-refreshing every 5s • Mode: <span id="mode-label">Local API check</span></div>
-    </div>
+                    <p class="hero-lead">
+                        Every cold night is a race against time. Raahat-Lite helps relief coordinators identify vulnerable people, prioritize emergencies and coordinate faster volunteer response.
+                    </p>
 
-    <div id="list"></div>
-  </div>
+                    <div class="hero-actions">
+                        <a class="btn btn-primary" href="#report-section">
+                            Submit a Relief Report
+                            <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+                        </a>
+                        <a class="btn btn-ghost" href="#priority-section">View Emergency Board</a>
+                    </div>
 
-  <script>
-    const API_BASE = "http://127.0.0.1:3000";
-    let incidents = [];
-    let currentFilter = "ALL";
-    let useLocalFallback = false;
+                    <ul class="protect-list" aria-label="Who Raahat-Lite is built to protect">
+                        <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Children</li>
+                        <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Elderly people</li>
+                        <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Homeless individuals</li>
+                    </ul>
+                </div>
 
-    const SAMPLE_REPORTS = [
-      { location: "North Sector Bus Stand Gate 3", peopleCount: 4, hasVulnerable: true, notes: "two small children, no blankets, freezing wind" },
-      { location: "Pinewood Railway Footbridge", peopleCount: 2, hasVulnerable: true, notes: "elderly couple, woman shivering badly, no warm clothes" },
-      { location: "Silver Oak Flyover Pillar 7", peopleCount: 2, hasVulnerable: true, notes: "mother with infant, wet mat, zero blankets" },
-      { location: "Maple Town Depot", peopleCount: 6, hasVulnerable: true, notes: "one elderly man, sharing one thin shawl" },
-      { location: "East Canal Market Shed", peopleCount: 3, hasVulnerable: false, notes: "exposed to cold air, no blankets, waiting 2 hours" },
-      { location: "Cedar Park Community Hall", peopleCount: 5, hasVulnerable: true, notes: "one young child coughing, need 4 blankets" },
-      { location: "Lakeview Clock Tower", peopleCount: 2, hasVulnerable: false, notes: "light jackets, need thick blankets" },
-      { location: "Old Mill Crossing Shelter", peopleCount: 3, hasVulnerable: false, notes: "shelter full, sitting outside with partial cover" },
-      { location: "Greenhill Auto Stand", peopleCount: 1, hasVulnerable: false, notes: "has blanket and sweater, asking for spare mat" },
-      { location: "Westgate Covered Veranda", peopleCount: 2, hasVulnerable: false, notes: "sheltered from wind, have blankets" }
-    ];
+                <div class="hero-visual">
+                    <div class="scene-frame">
+                        <svg class="scene" viewBox="0 0 560 440" role="img" aria-label="Illustration: a small shelter with a lit window on a snowy hillside, and a group of people huddled under a street lamp with a red alert beacon pulsing around them.">
+                            <defs>
+                                <linearGradient id="sceneSky" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#081a30"/>
+                                    <stop offset="1" stop-color="#17406a"/>
+                                </linearGradient>
+                                <linearGradient id="sceneSnow" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#a9cde0"/>
+                                    <stop offset="1" stop-color="#2f5a7c"/>
+                                </linearGradient>
+                                <radialGradient id="warmGlow" cx=".5" cy=".5" r=".5">
+                                    <stop offset="0" stop-color="#F3B85A" stop-opacity=".85"/>
+                                    <stop offset="1" stop-color="#F3B85A" stop-opacity="0"/>
+                                </radialGradient>
+                                <radialGradient id="moonGlow" cx=".5" cy=".5" r=".5">
+                                    <stop offset="0" stop-color="#EAF5FC" stop-opacity=".55"/>
+                                    <stop offset="1" stop-color="#EAF5FC" stop-opacity="0"/>
+                                </radialGradient>
+                                <symbol id="pine" viewBox="0 0 40 70">
+                                    <rect x="18" y="58" width="4" height="12" fill="#08182b"/>
+                                    <path d="M20 4 34 30H6z" fill="#0a2038"/>
+                                    <path d="M20 18 37 46H3z" fill="#0a2038"/>
+                                    <path d="M20 32 40 62H0z" fill="#0a2038"/>
+                                    <path d="M20 4 26 14H14zM20 18l7 11H13zM20 32l8 12H12z" fill="#cfe8f4" opacity=".4"/>
+                                </symbol>
+                            </defs>
 
-    function scoreReport(r) {
-      let score = 20 + Math.min(r.peopleCount * 6, 25);
-      let reasons = [];
-      const text = (r.notes || "").toLowerCase();
-      if (r.hasVulnerable) { score += 35; reasons.push("vulnerable person present"); }
-      if (text.includes("no blanket") || text.includes("zero blanket")) { score += 20; reasons.push("no blankets"); }
-      if (text.includes("wet") || text.includes("shivering") || text.includes("freezing")) { score += 10; reasons.push("severe cold exposure"); }
-      if (r.peopleCount >= 4) reasons.push(`${r.peopleCount} people affected`);
-      score = Math.min(score, 100);
-      const urgency = score >= 80 ? "CRITICAL" : score >= 55 ? "HIGH" : score >= 35 ? "MEDIUM" : "LOW";
-      return { urgencyScore: score, urgency, reason: reasons.length ? reasons.join(" + ") : "Standard cold-weather check" };
-    }
+                            <rect width="560" height="440" fill="url(#sceneSky)"/>
 
-    function showError(msg) {
-      const el = document.getElementById("err-banner");
-      el.textContent = msg;
-      el.style.display = msg ? "block" : "none";
-    }
+                            <g fill="#EAF5FC">
+                                <circle cx="60" cy="50" r="1.4"/><circle cx="130" cy="88" r="1"/><circle cx="210" cy="36" r="1.5"/>
+                                <circle cx="290" cy="74" r="1"/><circle cx="350" cy="30" r="1.2"/><circle cx="520" cy="130" r="1.1"/>
+                                <circle cx="95" cy="140" r="1"/><circle cx="250" cy="120" r="1.2"/>
+                            </g>
 
-    async function fetchIncidents() {
-      if (useLocalFallback) return render();
-      try {
-        const res = await fetch(`${API_BASE}/incidents`);
-        if (!res.ok) throw new Error("API returned " + res.status);
-        incidents = await res.json();
-        document.getElementById("mode-label").textContent = "Live SAM API";
-        showError("");
-      } catch (e) {
-        useLocalFallback = true;
-        document.getElementById("mode-label").textContent = "Offline demo mode (API not running yet)";
-        showError("Could not reach SAM API at http://127.0.0.1:3000 — running in local demo mode until Charu's endpoints are live.");
-      }
-      render();
-    }
+                            <circle cx="440" cy="92" r="70" fill="url(#moonGlow)"/>
+                            <circle cx="440" cy="92" r="30" fill="#EAF5FC"/>
+                            <circle cx="430" cy="84" r="5" fill="#cfe3ee"/>
+                            <circle cx="450" cy="104" r="3.5" fill="#cfe3ee"/>
 
-    function makeIncident(r) {
-      const s = scoreReport(r);
-      return {
-        reportId: "rpt_" + Math.random().toString(36).slice(2, 8),
-        location: r.location,
-        peopleCount: Number(r.peopleCount),
-        hasVulnerable: Boolean(r.hasVulnerable),
-        urgency: s.urgency,
-        urgencyScore: s.urgencyScore,
-        reason: s.reason,
-        status: "OPEN",
-        volunteerId: "",
-        createdAt: Date.now(),
-        reassignAt: null
-      };
-    }
+                            <path d="M0 250 70 190l50 35 80-75 70 70 60-45 70 60 70-50 90 60v185H0z" fill="#11304f"/>
+                            <path d="M0 300l90-60 70 45 90-60 90 65 90-55 130 65v140H0z" fill="#0d2744"/>
+                            <path d="M0 350Q140 305 280 335T560 320v120H0z" fill="url(#sceneSnow)" opacity=".9"/>
 
-    document.getElementById("report-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const payload = {
-        location: document.getElementById("location").value.trim(),
-        peopleCount: Number(document.getElementById("peopleCount").value),
-        hasVulnerable: document.getElementById("hasVulnerable").value === "true",
-        notes: document.getElementById("notes").value.trim()
-      };
-      const item = makeIncident(payload);
-      if (!useLocalFallback) {
-        try {
-          await fetch(`${API_BASE}/reports`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
-        } catch (_) {}
-      }
-      incidents.push(item);
-      e.target.reset();
-      render();
-    });
+                            <use href="#pine" x="20" y="268" width="44" height="77"/>
+                            <use href="#pine" x="62" y="286" width="34" height="60"/>
+                            <use href="#pine" x="486" y="262" width="48" height="84"/>
+                            <use href="#pine" x="452" y="282" width="36" height="63"/>
 
-    function loadSamples() {
-      SAMPLE_REPORTS.forEach(r => incidents.push(makeIncident(r)));
-      render();
-    }
+                            <!-- Shelter -->
+                            <circle cx="363" cy="318" r="60" fill="url(#warmGlow)"/>
+                            <rect x="330" y="287" width="110" height="62" fill="#12304d" stroke="#2b5a80" stroke-width="1.5"/>
+                            <path d="M318 289 385 244l67 45z" fill="#1b4a6e"/>
+                            <path d="M318 289 385 244l67 45-12 0-55-36-55 36z" fill="#cfe8f4" opacity=".55"/>
+                            <rect x="350" y="305" width="26" height="24" fill="#F3B85A"/>
+                            <path d="M363 305v24M350 317h26" stroke="#8a5a1e" stroke-width="1.5"/>
+                            <rect x="397" y="311" width="22" height="38" fill="#08182b"/>
 
-    function acceptIncident(id) {
-      const item = incidents.find(x => x.reportId === id);
-      if (!item) return;
-      item.status = "ASSIGNED";
-      item.volunteerId = "Volunteer-A";
-      item.reassignAt = Date.now() + 45000; // 45s demo countdown
-      render();
-    }
+                            <!-- Street lamp -->
+                            <circle cx="140" cy="270" r="74" fill="url(#warmGlow)" opacity=".55"/>
+                            <path d="M140 352V272" stroke="#5d7f98" stroke-width="3" stroke-linecap="round"/>
+                            <circle cx="140" cy="266" r="6" fill="#F3B85A"/>
 
-    function declineIncident(id) {
-      const item = incidents.find(x => x.reportId === id);
-      if (!item) return;
-      item.status = "REASSIGNED";
-      item.volunteerId = "Volunteer-B (backup)";
-      item.reassignAt = null;
-      render();
-    }
+                            <!-- Huddled people -->
+                            <g fill="#050f1b" stroke="#2b4e6c" stroke-width=".8">
+                                <circle cx="116" cy="322" r="6.5"/>
+                                <path d="M106 352q0-24 10-24t10 24z"/>
+                                <circle cx="141" cy="337" r="4.6"/>
+                                <path d="M134 352q0-15 7-15t7 15z"/>
+                                <circle cx="164" cy="326" r="6"/>
+                                <path d="M154 352q0-22 10-22t10 22z"/>
+                            </g>
 
-    function resolveIncident(id) {
-      const item = incidents.find(x => x.reportId === id);
-      if (!item) return;
-      item.status = "RESOLVED";
-      item.reassignAt = null;
-      render();
-    }
+                            <!-- Alert beacon -->
+                            <g fill="none" stroke="#F15B68" stroke-width="2">
+                                <circle class="beacon" cx="141" cy="338" r="16"/>
+                                <circle class="beacon beacon-2" cx="141" cy="338" r="16"/>
+                            </g>
+                            <circle cx="141" cy="338" r="2.6" fill="#F15B68"/>
+                        </svg>
+                    </div>
 
-    function setFilter(f, btn) {
-      currentFilter = f;
-      document.querySelectorAll(".filters button").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      render();
-    }
+                    <aside class="response-gap glass glow-red" aria-live="polite">
+                        <div class="gap-head">
+                            <span class="pulse-dot pulse-red"></span>
+                            <span>Response gap on the board right now</span>
+                        </div>
+                        <div class="gap-body">
+                            <strong class="gap-number" id="heroCritical">0</strong>
+                            <p id="heroCriticalText">critical cases still waiting for a volunteer</p>
+                        </div>
+                        <ul class="gap-points">
+                            <li><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Reports arrive late</li>
+                            <li><svg class="icon" aria-hidden="true"><use href="#i-eye-off"/></svg>Priorities stay unclear</li>
+                            <li><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>Volunteers don't know where to go</li>
+                        </ul>
+                        <p class="gap-source" id="heroSource">Count is calculated from the sample reports in this demo.</p>
+                    </aside>
+                </div>
 
-    function render() {
-      const now = Date.now();
-      incidents.forEach(i => {
-        if (i.status === "ASSIGNED" && i.reassignAt && now >= i.reassignAt) {
-          i.status = "REASSIGNED";
-          i.volunteerId = "Volunteer-B (auto-reassigned)";
-          i.reassignAt = null;
-        }
-      });
-
-      const openCount = incidents.filter(i => i.status === "OPEN" || i.status === "REASSIGNED").length;
-      const critCount = incidents.filter(i => i.urgency === "CRITICAL" && i.status !== "RESOLVED").length;
-      const delCount = incidents.filter(i => i.status === "RESOLVED").length;
-      document.getElementById("stat-open").textContent = openCount;
-      document.getElementById("stat-critical").textContent = critCount;
-      document.getElementById("stat-delivered").textContent = delCount;
-
-      let filtered = [...incidents];
-      if (currentFilter === "OPEN") filtered = filtered.filter(i => i.status === "OPEN" || i.status === "REASSIGNED");
-      if (currentFilter === "ASSIGNED") filtered = filtered.filter(i => i.status === "ASSIGNED");
-      if (currentFilter === "RESOLVED") filtered = filtered.filter(i => i.status === "RESOLVED");
-
-      filtered.sort((a, b) => b.urgencyScore - a.urgencyScore);
-
-      const list = document.getElementById("list");
-      if (!filtered.length) {
-        list.innerHTML = `<div class="empty">No reports yet for this filter. Submit a report above or click <strong>Load 10 Sample Reports</strong>.</div>`;
-        return;
-      }
-
-      list.innerHTML = filtered.map(i => {
-        const waitMin = Math.max(0, Math.floor((now - (i.createdAt || now)) / 60000));
-        let timerHtml = "";
-        if (i.status === "ASSIGNED" && i.reassignAt) {
-          const sec = Math.max(0, Math.ceil((i.reassignAt - now) / 1000));
-          timerHtml = ` • <span class="countdown">Reassigns in 0:${String(sec).padStart(2, "0")}</span>`;
-        }
-        return `
-          <div class="card ${i.urgency}">
-            <div>
-              <span class="badge ${i.urgency}">${i.urgency} (${i.urgencyScore})</span>
-              <strong>${i.location}</strong>
             </div>
-            <div class="meta">People: ${i.peopleCount} • Status: <strong>${i.status}</strong>${i.volunteerId ? ` (${i.volunteerId})` : ""} • Waiting ${waitMin} min${timerHtml}</div>
-            <div class="reason"><strong>Why ranked here:</strong> ${i.reason}</div>
-            ${i.status !== "RESOLVED" ? `
-              <div class="actions">
-                <button class="btn-accept" onclick="acceptIncident('${i.reportId}')">Accept</button>
-                <button class="btn-decline" onclick="declineIncident('${i.reportId}')">Decline</button>
-                <button class="btn-deliver" onclick="resolveIncident('${i.reportId}')">Delivered</button>
-              </div>
-            ` : ""}
-          </div>
-        `;
-      }).join("");
-    }
+        </section>
 
-    fetchIncidents();
-    setInterval(render, 1000);
-    setInterval(fetchIncidents, 5000);
-  </script>
+        <!-- COMMAND CENTRE OVERVIEW -->
+        <section class="section" id="overview" aria-labelledby="overviewTitle">
+            <div class="container">
+
+                <div class="section-head reveal">
+                    <div>
+                        <p class="kicker">Command centre</p>
+                        <h2 id="overviewTitle">Relief operations overview</h2>
+                        <p class="section-sub">Every number below is calculated from the reports on the board.</p>
+                    </div>
+                </div>
+
+                <div class="mode-banner reveal" id="modeBanner" role="status">
+                    <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                    <p id="modeBannerText"><strong>Sample data &middot; local simulation.</strong> Reports and volunteer actions exist only in this browser tab. Nothing is sent to or saved by a backend.</p>
+                    <button class="btn btn-mini" type="button" id="resetDemoBtn">
+                        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>
+                        Reset sample data
+                    </button>
+                </div>
+
+                <div class="stats-grid">
+                    <article class="stat glass reveal tone-ice">
+                        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg></div>
+                        <p class="stat-label">Total reports</p>
+                        <p class="stat-value" id="statTotal">0</p>
+                        <p class="stat-note">All submitted requests</p>
+                    </article>
+                    <article class="stat glass reveal tone-critical">
+                        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg></div>
+                        <p class="stat-label">Critical cases</p>
+                        <p class="stat-value" id="statCritical">0</p>
+                        <p class="stat-note">Unresolved, highest urgency</p>
+                    </article>
+                    <article class="stat glass reveal tone-amber">
+                        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg></div>
+                        <p class="stat-label">Open requests</p>
+                        <p class="stat-value" id="statOpen">0</p>
+                        <p class="stat-note">Waiting for a volunteer</p>
+                    </article>
+                    <article class="stat glass reveal tone-violet">
+                        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-user-check"/></svg></div>
+                        <p class="stat-label">Assigned requests</p>
+                        <p class="stat-value" id="statAssigned">0</p>
+                        <p class="stat-note">A volunteer is responding</p>
+                    </article>
+                    <article class="stat glass reveal tone-teal">
+                        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></div>
+                        <p class="stat-label">Resolved reports</p>
+                        <p class="stat-value" id="statResolved">0</p>
+                        <p class="stat-note">Relief marked delivered</p>
+                    </article>
+                </div>
+
+                <div class="caseload glass reveal">
+                    <div class="caseload-head">
+                        <h3>Active caseload by urgency</h3>
+                        <p>Unresolved reports only</p>
+                    </div>
+                    <div class="dist-bar" id="distBar" role="img" aria-label="Active caseload by urgency"></div>
+                    <ul class="dist-legend" id="distLegend"></ul>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- REPORT FORM -->
+        <section class="section" id="report-section" aria-labelledby="reportTitle">
+            <div class="container">
+
+                <div class="section-head reveal">
+                    <div>
+                        <p class="kicker">New emergency</p>
+                        <h2 id="reportTitle">Submit a relief report</h2>
+                        <p class="section-sub">Tell us who needs warmth, where they are and how urgent it looks.</p>
+                    </div>
+                </div>
+
+                <div class="report-layout">
+
+                    <form class="glass glow-ice form-panel reveal" id="reportForm" novalidate>
+
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="locationInput">Location <span class="req" aria-hidden="true">*</span></label>
+                                <input type="text" id="locationInput" name="location" autocomplete="off" maxlength="120"
+                                       placeholder="Street, landmark or colony name"
+                                       aria-required="true" aria-describedby="locationError">
+                                <p class="field-error" id="locationError" hidden></p>
+                            </div>
+
+                            <div class="field">
+                                <label for="peopleCountInput">Number of people <span class="req" aria-hidden="true">*</span></label>
+                                <input type="number" id="peopleCountInput" name="peopleCount" inputmode="numeric" min="1" max="10000"
+                                       placeholder="How many need help?"
+                                       aria-required="true" aria-describedby="peopleCountError">
+                                <p class="field-error" id="peopleCountError" hidden></p>
+                            </div>
+                        </div>
+
+                        <div class="field">
+                            <label for="descriptionInput">Emergency description <span class="req" aria-hidden="true">*</span></label>
+                            <textarea id="descriptionInput" name="description" rows="4" maxlength="500"
+                                      placeholder="Who is affected, and what do they lack right now? For example: blankets, warm clothing or shelter."
+                                      aria-required="true" aria-describedby="descriptionError descriptionHint"></textarea>
+                            <div class="field-foot">
+                                <p class="field-error" id="descriptionError" hidden></p>
+                                <p class="field-hint" id="descriptionHint"><span id="descriptionCount">0</span>/500</p>
+                            </div>
+                        </div>
+
+                        <label class="vulnerable-option" for="hasVulnerableInput">
+                            <input type="checkbox" id="hasVulnerableInput" name="hasVulnerable">
+                            <span class="vulnerable-box" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                            <span class="vulnerable-text">
+                                <strong>Vulnerable people are present</strong>
+                                <small>Children, elderly people or others who need special care.</small>
+                            </span>
+                        </label>
+
+                        <div class="form-footer">
+                            <p class="form-status" id="formStatus" role="status" aria-live="polite">Fields marked * are required.</p>
+                            <button class="btn btn-primary" type="submit" id="submitBtn">
+                                Submit relief report
+                                <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+                            </button>
+                        </div>
+                    </form>
+
+                    <aside class="aside-panel glass reveal" aria-labelledby="afterTitle">
+                        <h3 id="afterTitle">What happens after you submit</h3>
+                        <ol class="after-list">
+                            <li><span>1</span><p>Your report joins the emergency board with its location, headcount and vulnerability flag.</p></li>
+                            <li><span>2</span><p>The backend assigns an urgency level, score and reason. Raahat-Lite shows them exactly as received.</p></li>
+                            <li><span>3</span><p>A volunteer accepts the request, delivers relief, and the report is marked resolved.</p></li>
+                        </ol>
+                        <p class="aside-note" id="asideNote">
+                            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                            In this demo, new reports are marked "Awaiting score" because urgency scoring is not done in the browser.
+                        </p>
+                    </aside>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- EMERGENCY PRIORITY BOARD -->
+        <section class="section" id="priority-section" aria-labelledby="boardTitle">
+            <div class="container">
+
+                <div class="section-head reveal">
+                    <div>
+                        <p class="kicker">Live response board</p>
+                        <h2 id="boardTitle">Emergency priority board</h2>
+                        <p class="section-sub">Highest urgency first. Resolved reports move to the end of the list.</p>
+                    </div>
+                </div>
+
+                <div class="board-panel glass glow-ice reveal">
+
+                    <div class="board-controls">
+                        <div class="control control-search">
+                            <label class="sr-only" for="searchInput">Search by location or report ID</label>
+                            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+                            <input type="search" id="searchInput" placeholder="Search by location or report ID" autocomplete="off">
+                        </div>
+
+                        <div class="control control-select">
+                            <label class="sr-only" for="filterSelect">Filter by status</label>
+                            <select id="filterSelect">
+                                <option value="ALL">All statuses</option>
+                                <option value="OPEN">Open</option>
+                                <option value="ASSIGNED">Assigned</option>
+                                <option value="REASSIGNED">Reassigned</option>
+                                <option value="RESOLVED">Resolved</option>
+                            </select>
+                        </div>
+
+                        <div class="control control-volunteer">
+                            <label for="volunteerIdInput">Acting as volunteer</label>
+                            <input type="text" id="volunteerIdInput" maxlength="20" autocomplete="off" spellcheck="false" value="V-101">
+                        </div>
+                    </div>
+
+                    <div class="board-meta">
+                        <ul class="legend" aria-label="Urgency colour key">
+                            <li><i class="dot tone-critical"></i>Critical</li>
+                            <li><i class="dot tone-high"></i>High</li>
+                            <li><i class="dot tone-medium"></i>Medium</li>
+                            <li><i class="dot tone-low"></i>Low</li>
+                            <li><i class="dot tone-pending"></i>Awaiting score</li>
+                        </ul>
+                        <p class="result-count" id="resultCount" aria-live="polite">Showing 0 reports</p>
+                    </div>
+
+                    <div class="report-grid" id="reportList"></div>
+
+                    <div class="empty-state" id="emptyState" hidden>
+                        <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg></div>
+                        <h3 id="emptyTitle">No reports match your search</h3>
+                        <p id="emptyText">Check the spelling, or clear the filters to see every report.</p>
+                        <button class="btn btn-ghost" type="button" id="clearFiltersBtn">Clear search and filter</button>
+                    </div>
+
+                    <p class="board-footnote">
+                        <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+                        Urgency level, score and reason come from the backend. Accept, Decline and Delivered run as a local simulation until the API is connected.
+                    </p>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- WORKFLOW -->
+        <section class="section" id="workflow" aria-labelledby="workflowTitle">
+            <div class="container">
+
+                <div class="section-head section-head-center reveal">
+                    <div>
+                        <p class="kicker">Our response approach</p>
+                        <h2 id="workflowTitle">From a cold-night report to confirmed relief</h2>
+                        <p class="section-sub">Four steps keep every request visible until help has actually arrived.</p>
+                    </div>
+                </div>
+
+                <ol class="pipeline">
+                    <li class="pipe-step glass reveal">
+                        <span class="pipe-num">01</span>
+                        <span class="pipe-icon"><svg class="icon" aria-hidden="true"><use href="#i-report"/></svg></span>
+                        <h3>Report</h3>
+                        <p>Emergency needs are reported.</p>
+                    </li>
+                    <li class="pipe-step glass reveal">
+                        <span class="pipe-num">02</span>
+                        <span class="pipe-icon"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg></span>
+                        <h3>Prioritize</h3>
+                        <p>Urgency scoring identifies high-priority cases.</p>
+                    </li>
+                    <li class="pipe-step glass reveal">
+                        <span class="pipe-num">03</span>
+                        <span class="pipe-icon"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg></span>
+                        <h3>Respond</h3>
+                        <p>Volunteers coordinate and accept requests.</p>
+                    </li>
+                    <li class="pipe-step glass reveal">
+                        <span class="pipe-num">04</span>
+                        <span class="pipe-icon"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg></span>
+                        <h3>Deliver</h3>
+                        <p>Relief delivery is tracked and requests are resolved.</p>
+                    </li>
+                </ol>
+
+            </div>
+        </section>
+
+        <!-- PROBLEM / SOLUTION -->
+        <section class="section" id="problem" aria-labelledby="problemTitle">
+            <div class="container">
+
+                <div class="section-head reveal">
+                    <div>
+                        <p class="kicker">The problem we solve</p>
+                        <h2 id="problemTitle">Where cold-wave relief breaks down, and how Raahat-Lite responds</h2>
+                        <p class="section-sub">Five gaps that delay help on the coldest nights.</p>
+                    </div>
+                </div>
+
+                <div class="pairs">
+
+                    <div class="pairs-head" aria-hidden="true">
+                        <span>The gap</span><span></span><span>The Raahat-Lite response</span>
+                    </div>
+
+                    <article class="pair reveal">
+                        <div class="pair-col pair-problem">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg></span>
+                            <div><h3>Delayed emergency reporting</h3><p>Requests reach coordinators late, or in scattered messages.</p></div>
+                        </div>
+                        <span class="pair-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow"/></svg></span>
+                        <div class="pair-col pair-solution">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-report"/></svg></span>
+                            <div><h3>One structured report</h3><p>Location, headcount, description and a vulnerability flag are captured together and land on a single board.</p></div>
+                        </div>
+                    </article>
+
+                    <article class="pair reveal">
+                        <div class="pair-col pair-problem">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-eye-off"/></svg></span>
+                            <div><h3>Vulnerable people overlooked</h3><p>Children and elderly people are easy to miss in a long list of requests.</p></div>
+                        </div>
+                        <span class="pair-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow"/></svg></span>
+                        <div class="pair-col pair-solution">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></span>
+                            <div><h3>Vulnerability is always visible</h3><p>Every report carries an explicit flag, shown on its card next to the priority reason.</p></div>
+                        </div>
+                    </article>
+
+                    <article class="pair reveal">
+                        <div class="pair-col pair-problem">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span>
+                            <div><h3>Unclear response priorities</h3><p>Volunteers can't tell which emergency needs attention first.</p></div>
+                        </div>
+                        <span class="pair-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow"/></svg></span>
+                        <div class="pair-col pair-solution">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg></span>
+                            <div><h3>Ranked by urgency</h3><p>The board lists the backend's urgency level, score and reason, with the highest priority first.</p></div>
+                        </div>
+                    </article>
+
+                    <article class="pair reveal">
+                        <div class="pair-col pair-problem">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span>
+                            <div><h3>Uncoordinated volunteer allocation</h3><p>Nobody is sure who is handling which request.</p></div>
+                        </div>
+                        <span class="pair-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow"/></svg></span>
+                        <div class="pair-col pair-solution">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-user-check"/></svg></span>
+                            <div><h3>Clear ownership</h3><p>Volunteers accept or decline each request, and the assigned Volunteer ID appears on the report.</p></div>
+                        </div>
+                    </article>
+
+                    <article class="pair reveal">
+                        <div class="pair-col pair-problem">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span>
+                            <div><h3>No relief delivery tracking</h3><p>Once help is promised, nobody can confirm it arrived.</p></div>
+                        </div>
+                        <span class="pair-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow"/></svg></span>
+                        <div class="pair-col pair-solution">
+                            <span class="pair-icon"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg></span>
+                            <div><h3>A live status trail</h3><p>Each report moves from Open to Assigned to Resolved, and the dashboard counts update with it.</p></div>
+                        </div>
+                    </article>
+
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-brand"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg>RAAHAT<span>-LITE</span></p>
+                <p class="footer-line">Technology with compassion. Faster relief for colder nights.</p>
+            </div>
+            <div class="footer-right">
+                <p class="footer-event">Winter Hacks 2026 &middot; Team Yin Yang</p>
+                <p class="footer-note">Locations and reports shown in demo mode are fictional sample data.</p>
+                <a class="footer-top" href="#top">Back to top</a>
+            </div>
+        </div>
+    </footer>
+
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="false"></div>
+
+    <script src="script.js"></script>
 </body>
 </html>
