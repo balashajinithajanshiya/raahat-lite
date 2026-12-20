@@ -11,7 +11,7 @@
        ================================================================= */
     const CONFIG = Object.freeze({
         MODE: "API",
-        API_BASE_URL: "https://boots-script-snapshot-arg.trycloudflare.com",
+        API_BASE_URL: "https://marilyn-stories-leeds-explicit.trycloudflare.com",
         REQUEST_TIMEOUT_MS: 35000,
 
         ENDPOINTS: Object.freeze({
